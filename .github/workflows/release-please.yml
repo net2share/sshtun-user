@@ -50,10 +50,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: go.mod
 
       - name: Build binary
         env:
+          CGO_ENABLED: '0'
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
@@ -63,15 +64,36 @@ jobs:
             ARCH="armv7"
           fi
           OUTPUT="sshtun-user-${{ matrix.goos }}-${ARCH}"
-          go build -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
+          go build -trimpath -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
 
-      - name: Upload release asset
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sshtun-user-${{ matrix.goos }}-${{ matrix.goarch == 'arm' && 'armv7' || matrix.goarch }}
+          path: sshtun-user-*
+
+  publish:
+    needs: [release-please, build-binaries]
+    if: ${{ needs.release-please.outputs.release_created }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      # The release is created as a draft (release-please-config.json), so
+      # it is published, and becomes "latest", only once every asset and
+      # the checksums are up.
+      - name: Upload assets and publish the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
-          ARCH=${{ matrix.goarch }}
-          if [ "$ARCH" = "arm" ]; then
-            ARCH="armv7"
-          fi
-          OUTPUT="sshtun-user-${{ matrix.goos }}-${ARCH}"
-          gh release upload ${{ needs.release-please.outputs.tag_name }} "$OUTPUT" --clobber
+          cd artifacts
+          sha256sum -- sshtun-user-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" sshtun-user-* SHA256SUMS --clobber --repo "$REPO"
+          gh release edit "$TAG" --draft=false --repo "$REPO"
