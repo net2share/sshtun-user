@@ -25,7 +25,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -45,12 +45,14 @@ jobs:
           - goarch: arm
             goarm: 7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable
 
       - name: Build binary
         env:
@@ -67,10 +69,11 @@ jobs:
           go build -trimpath -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sshtun-user-${{ matrix.goos }}-${{ matrix.goarch == 'arm' && 'armv7' || matrix.goarch }}
           path: sshtun-user-*
+          if-no-files-found: error
 
   publish:
     needs: [release-please, build-binaries]
@@ -78,14 +81,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
+          pattern: sshtun-user-*
           merge-multiple: true
 
       # The release is created as a draft (release-please-config.json), so
       # it is published, and becomes "latest", only once every asset and
-      # the checksums are up.
+      # the checksums are up. If this job fails, use "Re-run failed jobs":
+      # re-running all jobs finds the release already tagged and skips it.
       - name: Upload assets and publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -93,6 +98,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           cd artifacts
+          count=$(find . -maxdepth 1 -name 'sshtun-user-*' -type f | wc -l)
+          if [ "$count" -ne 4 ]; then
+            echo "::error::expected 4 binaries, found $count"; exit 1
+          fi
           sha256sum -- sshtun-user-* > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" sshtun-user-* SHA256SUMS --clobber --repo "$REPO"
