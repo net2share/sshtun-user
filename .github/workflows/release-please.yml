@@ -25,7 +25,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -45,15 +45,18 @@ jobs:
           - goarch: arm
             goarm: 7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.21'
+          go-version: stable
 
       - name: Build binary
         env:
+          CGO_ENABLED: '0'
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
@@ -63,15 +66,43 @@ jobs:
             ARCH="armv7"
           fi
           OUTPUT="sshtun-user-${{ matrix.goos }}-${ARCH}"
-          go build -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
+          go build -trimpath -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
 
-      - name: Upload release asset
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: sshtun-user-${{ matrix.goos }}-${{ matrix.goarch == 'arm' && 'armv7' || matrix.goarch }}
+          path: sshtun-user-*
+          if-no-files-found: error
+
+  publish:
+    needs: [release-please, build-binaries]
+    if: ${{ needs.release-please.outputs.release_created }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: sshtun-user-*
+          merge-multiple: true
+
+      # The release is created as a draft (release-please-config.json), so
+      # it is published, and becomes "latest", only once every asset and
+      # the checksums are up. If this job fails, use "Re-run failed jobs":
+      # re-running all jobs finds the release already tagged and skips it.
+      - name: Upload assets and publish the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
-          ARCH=${{ matrix.goarch }}
-          if [ "$ARCH" = "arm" ]; then
-            ARCH="armv7"
+          cd artifacts
+          count=$(find . -maxdepth 1 -name 'sshtun-user-*' -type f | wc -l)
+          if [ "$count" -ne 4 ]; then
+            echo "::error::expected 4 binaries, found $count"; exit 1
           fi
-          OUTPUT="sshtun-user-${{ matrix.goos }}-${ARCH}"
-          gh release upload ${{ needs.release-please.outputs.tag_name }} "$OUTPUT" --clobber
+          sha256sum -- sshtun-user-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" sshtun-user-* SHA256SUMS --clobber --repo "$REPO"
+          gh release edit "$TAG" --draft=false --repo "$REPO"
