@@ -137,10 +137,10 @@ For key-based auth, add `-i <private_key>`.
 - Key users can log in with their key only: no password, no keyboard-interactive
 
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
-- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit. The other drop-ins are left as they are.
+- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The other drop-ins are left as they are.
 - **Moves users** that older versions left in both groups to the group of their last mode switch.
 
-sshd is reloaded only if its config passes `sshd -t`. While the key group's drop-in can't be refreshed, users can't be given key authentication.
+sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in has no `AuthorizedKeysFile` line and can't be refreshed, users can't be given key authentication until it is.
 
 ### User Groups
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -221,14 +222,20 @@ func RefreshKeyConfig() (bool, error) {
 
 // CheckKeyLogin reports an error if sshd would not read the keys of key
 // users: the key group's drop-in, written by an older version and not
-// refreshed, lacks the AuthorizedKeysFile line.
+// refreshed, lacks the AuthorizedKeysFile line. One this version wrote is
+// the admin's to edit, and is trusted.
 func CheckKeyLogin() error {
 	data, err := os.ReadFile(KeyAuthConfig)
 	if err != nil {
 		return fmt.Errorf("cannot set up key login: %w", err)
 	}
+	if strings.Contains(string(data), keyConfigMarker) {
+		return nil
+	}
+	want := strings.Fields(authorizedKeysLine)
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == authorizedKeysLine {
+		f := strings.Fields(line)
+		if len(f) > 1 && strings.EqualFold(f[0], want[0]) && slices.Contains(f[1:], want[1]) {
 			return nil
 		}
 	}
@@ -297,6 +304,11 @@ func CheckConfig() error {
 
 // Reload reloads the sshd service.
 func Reload() error {
+	// Reloading or restarting with an invalid config would stop sshd on
+	// some systems.
+	if err := CheckConfig(); err != nil {
+		return fmt.Errorf("sshd was not reloaded, so it keeps its previous config: %w", err)
+	}
 	// Try to find the correct service name
 	services := []string{"sshd", "ssh", "openssh-server"}
 
@@ -311,10 +323,7 @@ func Reload() error {
 		if exec.Command("systemctl", "is-active", "--quiet", svc).Run() == nil {
 			// Service is active, reload it
 			if err := exec.Command("systemctl", "reload", svc).Run(); err != nil {
-				// A restart with an invalid config would stop sshd.
-				if cerr := CheckConfig(); cerr != nil {
-					return fmt.Errorf("failed to reload %s, which keeps its previous config: %w", svc, cerr)
-				}
+				// Reload failed, try restart
 				if err := exec.Command("systemctl", "restart", svc).Run(); err != nil {
 					return fmt.Errorf("failed to reload/restart %s: %w", svc, err)
 				}

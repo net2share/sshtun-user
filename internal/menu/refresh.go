@@ -30,12 +30,9 @@ func EnsureCurrent(explicit bool) error {
 	case changed || explicit:
 		if changed {
 			fmt.Printf("Updated %s\n", sshdconfig.KeyAuthConfig)
-		} else if err := sshdconfig.CheckConfig(); err != nil {
-			errs = append(errs, fmt.Errorf("sshd was not reloaded: %w", err))
-			break
 		}
 		if err := sshdconfig.Reload(); err != nil {
-			errs = append(errs, fmt.Errorf("sshd was not reloaded: %w", err))
+			errs = append(errs, err)
 		}
 	}
 	// Users' groups do not depend on sshd's config.

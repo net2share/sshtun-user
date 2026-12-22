@@ -115,7 +115,9 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModePassword); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
-			fmt.Printf("Switched '%s' from %s to password authentication\n", username, currentMode)
+			if currentMode != tunneluser.AuthModePassword { // else it only left the other group
+				fmt.Printf("Switched '%s' from %s to password authentication\n", username, currentMode)
+			}
 		}
 		fmt.Println()
 		tui.PrintSuccess(fmt.Sprintf("Password updated for '%s'!", username))
@@ -136,7 +138,9 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModeKey); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
-			fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
+			if currentMode != tunneluser.AuthModeKey { // else it only left the other group
+				fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
+			}
 		}
 		fmt.Println()
 		tui.PrintSuccess(fmt.Sprintf("SSH key updated for '%s'!", username))
