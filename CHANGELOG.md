@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/net2share/sshtun-user/compare/v0.3.5...v0.3.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep key-mode users off passwords; switch modes cleanly ([#19](https://github.com/net2share/sshtun-user/issues/19)) ([69fc419](https://github.com/net2share/sshtun-user/commit/69fc41935252904990e2dae9c553acd6e5206dff))
+
 ## [0.3.5](https://github.com/net2share/sshtun-user/compare/v0.3.4...v0.3.5) (2026-02-26)
 
 
