@@ -95,6 +95,9 @@ sudo sshtun-user update myuser --pubkey "ssh-ed25519 AAAA..."
 
 # Skip fail2ban during configure
 sudo sshtun-user configure --no-fail2ban
+
+# After upgrading: bring the sshd configuration and users up to this version
+sudo sshtun-user configure --refresh
 ```
 
 ### Options

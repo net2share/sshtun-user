@@ -73,9 +73,6 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
 		}
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
 		fmt.Printf("SSH key updated for '%s'\n", username)
 		return nil
 	}
@@ -137,9 +134,6 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
 			fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
-		}
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
 		}
 		fmt.Println()
 		tui.PrintSuccess(fmt.Sprintf("SSH key updated for '%s'!", username))

@@ -89,8 +89,12 @@ mv "$TMP_FILE" "${INSTALL_DIR}/${BINARY_NAME}"
 chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
 
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
+
+# An upgrade brings an already configured server up to the new version.
+"${INSTALL_DIR}/${BINARY_NAME}" configure --refresh || warn "Could not refresh the existing configuration"
+
 echo ""
 echo "Usage:"
-echo "  sudo ${BINARY_NAME} <username>              # Interactive mode"
-echo "  sudo ${BINARY_NAME} --configure-only        # SSHD hardening only"
+echo "  sudo ${BINARY_NAME}                         # Interactive menu"
+echo "  sudo ${BINARY_NAME} configure               # SSHD hardening"
 echo "  sudo ${BINARY_NAME} --help                  # Show help"

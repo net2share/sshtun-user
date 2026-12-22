@@ -2,10 +2,13 @@
 package tunneluser
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
+	"slices"
+	"strings"
 )
 
 // AuthMode represents the authentication method for a tunnel user.
@@ -69,16 +72,8 @@ func Create(cfg *Config) error {
 	if Exists(cfg.Username) {
 		// User exists, update group membership
 		fmt.Printf("User '%s' already exists, updating group to %s...\n", cfg.Username, userGroup)
-
-		// Remove from old tunnel groups
-		for _, g := range []string{GroupPasswordAuth, GroupKeyAuth} {
-			exec.Command("gpasswd", "-d", cfg.Username, g).Run()
-		}
-
-		// Add to new group
-		cmd := exec.Command("usermod", "-aG", userGroup, cfg.Username)
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("failed to update user group: %w", err)
+		if err := setTunnelGroup(cfg.Username, userGroup); err != nil {
+			return err
 		}
 	} else {
 		// Create new user
@@ -165,24 +160,72 @@ func splitLines(s string) []string {
 	return lines
 }
 
-// SwitchAuthMode changes a user's authentication mode by updating their group membership.
+// SwitchAuthMode changes a user's authentication mode by moving it to the
+// mode's group. A user switched to key mode loses its password.
 func SwitchAuthMode(username string, newMode AuthMode) error {
-	// Determine target group
-	targetGroup := GroupPasswordAuth
+	if err := setTunnelGroup(username, groupFor(newMode)); err != nil {
+		return err
+	}
 	if newMode == AuthModeKey {
-		targetGroup = GroupKeyAuth
+		// The same state as a user created in key mode.
+		if out, err := exec.Command("usermod", "-p", "!", username).CombinedOutput(); err != nil {
+			return fmt.Errorf("failed to remove the password of %s: %w: %s", username, err, strings.TrimSpace(string(out)))
+		}
 	}
-
-	// Remove from both tunnel groups first
-	for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
-		exec.Command("gpasswd", "-d", username, group).Run()
-	}
-
-	// Add to the target group
-	cmd := exec.Command("usermod", "-aG", targetGroup, username)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("failed to add user to group %s: %w", targetGroup, err)
-	}
-
 	return nil
+}
+
+func groupFor(mode AuthMode) string {
+	if mode == AuthModeKey {
+		return GroupKeyAuth
+	}
+	return GroupPasswordAuth
+}
+
+// setTunnelGroup leaves the user in group and in no other tunnel group. sshd
+// applies the key group's rules to any member of it, so a user must never be
+// in both. A user whose primary group is a tunnel group gets group as its
+// primary group.
+func setTunnelGroup(username, group string) error {
+	for _, g := range []string{GroupPasswordAuth, GroupKeyAuth} {
+		exec.Command("gpasswd", "-d", username, g).Run() // not a supplementary member: nothing to do
+	}
+	inPassword, _ := isPrimaryGroup(username, GroupPasswordAuth)
+	inKey, _ := isPrimaryGroup(username, GroupKeyAuth)
+	args := []string{"-aG", group, username}
+	if inPassword || inKey {
+		args = []string{"-g", group, username}
+	}
+	if out, err := exec.Command("usermod", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to add %s to group %s: %w: %s", username, group, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// RepairMixedUsers fixes users that older versions left in both tunnel groups
+// when switching their mode: such a user keeps only the group of its last
+// switch (its supplementary one) and so gets the mode it was switched to. It
+// returns the users repaired and their modes.
+func RepairMixedUsers() ([]UserInfo, error) {
+	var repaired []UserInfo
+	var errs []error
+	for _, primary := range []string{GroupPasswordAuth, GroupKeyAuth} {
+		other, mode := GroupKeyAuth, AuthModeKey
+		if primary == GroupKeyAuth {
+			other, mode = GroupPasswordAuth, AuthModePassword
+		}
+		owners, _ := getUsersWithPrimaryGroup(primary)
+		members, _ := getGroupMembers(other)
+		for _, u := range owners {
+			if !slices.Contains(members, u) {
+				continue
+			}
+			if err := SwitchAuthMode(u, mode); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			repaired = append(repaired, UserInfo{Username: u, AuthMode: mode})
+		}
+	}
+	return repaired, errors.Join(errs...)
 }

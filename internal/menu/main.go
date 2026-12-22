@@ -173,12 +173,6 @@ func createUserInteractive() error {
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
-	}
-
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
 	PrintClientUsage(username, cfg.AuthMode)
@@ -283,10 +277,6 @@ func updateUserKey(username string, currentMode tunneluser.AuthMode) error {
 			return fmt.Errorf("failed to switch auth mode: %w", err)
 		}
 		fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
-	}
-
-	if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-		tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
 	}
 
 	fmt.Println()

@@ -86,12 +86,6 @@ func runCreateCLI(args []string) error {
 		return err
 	}
 
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
-	}
-
 	menu.PrintClientUsage(username, cfg.AuthMode)
 	return nil
 }
@@ -186,15 +180,8 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 		return err
 	}
 
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
-	}
-
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
 	menu.PrintClientUsage(username, cfg.AuthMode)
 	return nil
 }
-
