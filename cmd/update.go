@@ -37,6 +37,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	if !sshdconfig.IsConfigured() {
 		return fmt.Errorf("sshd not configured. Run 'sshtun-user configure' first")
 	}
+	if err := menu.EnsureCurrent(false); err != nil {
+		tui.PrintWarning("Could not bring the configuration up to date: " + err.Error())
+	}
 
 	username := args[0]
 

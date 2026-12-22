@@ -107,6 +107,7 @@ sudo sshtun-user configure --refresh
 | `--insecure-password <pass>` | Set password (visible in process list/history) |
 | `--pubkey <key>`             | Set SSH public key for key-based auth          |
 | `--no-fail2ban`              | Skip fail2ban installation/configuration       |
+| `--refresh`                  | `configure` only: update a configured server   |
 | `--version`, `-v`            | Show version                                   |
 | `--help`, `-h`               | Show help                                      |
 
@@ -133,6 +134,9 @@ For key-based auth, add `-i <private_key>`.
 - Disabled: X11 forwarding, agent forwarding, remote forwarding, PTY
 - ForceCommand prevents shell access
 - Verbose logging for audit trails
+- Key users can log in with their key only: no password, no keyboard-interactive
+
+Upgrading (with `install.sh`, or `dnstm update` on dnstm servers) runs `configure --refresh`. So do user changes and the menu. It rewrites the key group's drop-in (`99-tunnel-key.conf`) if it is out of date, and moves users that older versions left in both groups to the group of their last mode switch. The other drop-ins are left as they are.
 
 ### User Groups
 

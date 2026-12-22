@@ -33,6 +33,10 @@ func Run() error {
 		fmt.Printf("Detected OS: %s (package manager: %s)\n", osInfo.ID, osInfo.PackageManager)
 	}
 
+	if err := EnsureCurrent(false); err != nil {
+		tui.PrintWarning("Could not bring the configuration up to date: " + err.Error())
+	}
+
 	return runMenuLoop(osInfo)
 }
 

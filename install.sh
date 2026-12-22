@@ -91,7 +91,10 @@ chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
 
 # An upgrade brings an already configured server up to the new version.
-"${INSTALL_DIR}/${BINARY_NAME}" configure --refresh || warn "Could not refresh the existing configuration"
+if [ -f /etc/ssh/sshd_config.d/99-tunnel-base.conf ] &&
+    "${INSTALL_DIR}/${BINARY_NAME}" configure --help 2>/dev/null | grep -q -- '--refresh'; then
+    "${INSTALL_DIR}/${BINARY_NAME}" configure --refresh || warn "Could not bring the existing configuration up to date"
+fi
 
 echo ""
 echo "Usage:"

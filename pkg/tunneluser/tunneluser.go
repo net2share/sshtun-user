@@ -25,6 +25,11 @@ const (
 	GroupKeyAuth      = "sshtunnel-key"
 )
 
+// noPassword is the password field of key users. No password matches it, and
+// unlike useradd's "!" sshd does not read it as a locked account, which it
+// refuses even for key logins when UsePAM is no.
+const noPassword = "*"
+
 // Config holds the configuration for creating a tunnel user.
 type Config struct {
 	Username  string
@@ -83,6 +88,7 @@ func Create(cfg *Config) error {
 			"--no-create-home",
 			"--home-dir", "/nonexistent",
 			"--gid", userGroup,
+			"--password", noPassword,
 			"--comment", fmt.Sprintf("SSH tunnel only (%s)", cfg.AuthMode),
 			cfg.Username,
 		)
@@ -168,7 +174,7 @@ func SwitchAuthMode(username string, newMode AuthMode) error {
 	}
 	if newMode == AuthModeKey {
 		// The same state as a user created in key mode.
-		if out, err := exec.Command("usermod", "-p", "!", username).CombinedOutput(); err != nil {
+		if out, err := exec.Command("usermod", "-p", noPassword, username).CombinedOutput(); err != nil {
 			return fmt.Errorf("failed to remove the password of %s: %w: %s", username, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -198,6 +204,15 @@ func setTunnelGroup(username, group string) error {
 	}
 	if out, err := exec.Command("usermod", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to add %s to group %s: %w: %s", username, group, err, strings.TrimSpace(string(out)))
+	}
+	other := GroupKeyAuth
+	if group == GroupKeyAuth {
+		other = GroupPasswordAuth
+	}
+	inGroup, _ := isInGroup(username, group)
+	inOther, _ := isInGroup(username, other)
+	if !inGroup || inOther {
+		return fmt.Errorf("%s should be in %s only, but its groups did not change as expected", username, group)
 	}
 	return nil
 }

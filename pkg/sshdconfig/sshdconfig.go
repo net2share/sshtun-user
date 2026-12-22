@@ -175,51 +175,54 @@ func Configure() error {
 	return nil
 }
 
-// Refresh brings a configured server's files up to this version: it rewrites
-// those that differ, validates the result and reloads sshd. If validation
-// fails, the previous files are put back. It reports whether anything
-// changed, and does nothing on a server that is not configured.
-func Refresh() (bool, error) {
+// RefreshKeyConfig rewrites the key group's drop-in of a configured server
+// if it differs from this version's, which keeps key users off passwords.
+// The new file must pass sshd -t, or the previous one is put back. It does
+// not reload sshd, and reports whether the file changed. The other drop-ins,
+// which admins may tune, are left alone.
+func RefreshKeyConfig() (bool, error) {
 	if !IsConfigured() {
 		return false, nil
 	}
-	type previous struct {
-		path   string
-		data   []byte
-		exists bool
-	}
-	var changed []previous
-	restore := func() {
-		for _, p := range changed {
-			if p.exists {
-				os.WriteFile(p.path, p.data, 0644)
-			} else {
-				os.Remove(p.path)
-			}
-		}
-	}
-	for _, cfg := range configFiles {
-		data, err := os.ReadFile(cfg.path)
-		if err == nil && string(data) == cfg.content {
-			continue
-		}
-		changed = append(changed, previous{cfg.path, data, err == nil})
-		if err := os.WriteFile(cfg.path, []byte(cfg.content), 0644); err != nil {
-			restore()
-			return false, fmt.Errorf("failed to write %s: %w", cfg.path, err)
-		}
-	}
-	if len(changed) == 0 {
+	old, err := os.ReadFile(KeyAuthConfig)
+	if err == nil && string(old) == keyAuthConfigContent {
 		return false, nil
 	}
-	if err := Validate(); err != nil {
-		restore()
+	existed := err == nil
+	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	if err := Reload(); err != nil {
-		return true, fmt.Errorf("configuration updated, but sshd was not reloaded: %w", err)
+	if err := writeAtomic(KeyAuthConfig, []byte(keyAuthConfigContent)); err != nil {
+		return false, err
+	}
+	if err := Validate(); err != nil {
+		var rerr error
+		if existed {
+			rerr = writeAtomic(KeyAuthConfig, old)
+		} else {
+			rerr = os.Remove(KeyAuthConfig)
+		}
+		if rerr != nil {
+			return false, fmt.Errorf("%w; restoring %s failed too: %v", err, KeyAuthConfig, rerr)
+		}
+		return false, err
 	}
 	return true, nil
+}
+
+// writeAtomic replaces path with data (mode 0644) through a temporary file
+// that sshd's Include glob (*.conf) does not match.
+func writeAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	return nil
 }
 
 // EnsureHostKeys generates SSH host keys if they don't exist.

@@ -5,9 +5,9 @@ import (
 
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/net2share/go-corelib/tui"
+	"github.com/net2share/sshtun-user/internal/menu"
 	"github.com/net2share/sshtun-user/pkg/fail2ban"
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
-	"github.com/net2share/sshtun-user/pkg/tunneluser"
 	"github.com/spf13/cobra"
 )
 
@@ -21,7 +21,8 @@ var configureCmd = &cobra.Command{
 
 func init() {
 	configureCmd.Flags().BoolVar(&configureNoFail2ban, "no-fail2ban", false, "Skip fail2ban installation")
-	configureCmd.Flags().BoolVar(&configureRefresh, "refresh", false, "Bring a configured server up to this version (sshd files and users); do nothing if not configured")
+	configureCmd.Flags().BoolVar(&configureRefresh, "refresh", false, "Bring a configured server up to this version (key-auth sshd drop-in and users); do nothing if not configured")
+	configureCmd.MarkFlagsMutuallyExclusive("refresh", "no-fail2ban")
 }
 
 func runConfigure(cmd *cobra.Command, args []string) error {
@@ -30,7 +31,7 @@ func runConfigure(cmd *cobra.Command, args []string) error {
 	}
 
 	if configureRefresh {
-		return refresh()
+		return menu.EnsureCurrent(true)
 	}
 
 	if sshdconfig.IsConfigured() {
@@ -56,32 +57,5 @@ func runConfigure(cmd *cobra.Command, args []string) error {
 
 	fmt.Println()
 	fmt.Println("Configuration complete!")
-	return nil
-}
-
-// refresh rewrites sshd files older versions wrote, and repairs users they
-// left in both tunnel groups.
-func refresh() error {
-	if !sshdconfig.IsConfigured() {
-		fmt.Println("sshd is not configured by sshtun-user: nothing to refresh")
-		return nil
-	}
-	changed, err := sshdconfig.Refresh()
-	if err != nil {
-		return err
-	}
-	if changed {
-		fmt.Println("sshd configuration updated")
-	}
-	repaired, err := tunneluser.RepairMixedUsers()
-	for _, u := range repaired {
-		fmt.Printf("User '%s' was in both tunnel groups; now %s authentication only\n", u.Username, u.AuthMode)
-	}
-	if err != nil {
-		return err
-	}
-	if !changed && len(repaired) == 0 {
-		fmt.Println("Already up to date")
-	}
 	return nil
 }
