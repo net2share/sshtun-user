@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.7](https://github.com/net2share/sshtun-user/compare/v0.3.6...v0.3.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **menu:** keep pasted passwords and keys; build on Go 1.26 ([#21](https://github.com/net2share/sshtun-user/issues/21)) ([2981dbb](https://github.com/net2share/sshtun-user/commit/2981dbb26c8c3c10045bccec52179847034b059b))
+* print the real version and build time ([#22](https://github.com/net2share/sshtun-user/issues/22)) ([2f9b457](https://github.com/net2share/sshtun-user/commit/2f9b45727aff54641b9d5d333733a0227b366e49))
+
 ## [0.3.6](https://github.com/net2share/sshtun-user/compare/v0.3.5...v0.3.6) (2026-12-22)
 
 
