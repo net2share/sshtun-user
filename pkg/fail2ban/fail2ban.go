@@ -114,11 +114,6 @@ func IsJailActive() bool {
 	return err == nil
 }
 
-// Remove removes the fail2ban jail configuration.
-func Remove() error {
-	return os.Remove(JailConfigPath)
-}
-
 // SetupWithFeedback installs, configures, and reloads fail2ban with user feedback.
 func SetupWithFeedback(osInfo *osdetect.OSInfo) error {
 	// Install if needed
