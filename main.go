@@ -7,8 +7,8 @@ import (
 )
 
 // version and buildTime are set by the release build (-ldflags -X). Other
-// builds take them from what Go records in the binary: the module version
-// and the time of the commit built.
+// builds take what Go records in the binary: the module version, and for a
+// build from a git checkout the time of the commit built.
 var (
 	version   string
 	buildTime string
