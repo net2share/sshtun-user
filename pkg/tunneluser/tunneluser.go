@@ -9,6 +9,8 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+
+	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 )
 
 // AuthMode represents the authentication method for a tunnel user.
@@ -72,6 +74,10 @@ func Create(cfg *Config) error {
 	userGroup := GroupPasswordAuth
 	if cfg.AuthMode == AuthModeKey {
 		userGroup = GroupKeyAuth
+		// Before the user exists, rather than half-created.
+		if err := sshdconfig.CheckKeyLogin(); err != nil {
+			return err
+		}
 	}
 
 	if Exists(cfg.Username) {

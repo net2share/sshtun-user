@@ -84,6 +84,18 @@ func GetAuthMode(username string) (AuthMode, error) {
 	return "", fmt.Errorf("user '%s' is not a tunnel user", username)
 }
 
+// HasOnlyMode reports whether username is in mode's tunnel group and not in
+// the other one.
+func HasOnlyMode(username string, mode AuthMode) bool {
+	group, other := GroupPasswordAuth, GroupKeyAuth
+	if mode == AuthModeKey {
+		group, other = GroupKeyAuth, GroupPasswordAuth
+	}
+	in, _ := isInGroup(username, group)
+	inOther, _ := isInGroup(username, other)
+	return in && !inOther
+}
+
 // IsTunnelUser checks if a user is a tunnel user (member of any tunnel group).
 func IsTunnelUser(username string) bool {
 	_, err := GetAuthMode(username)

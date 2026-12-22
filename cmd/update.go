@@ -58,7 +58,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		if err := tunneluser.SetPassword(username, updatePassword); err != nil {
 			return fmt.Errorf("failed to set password: %w", err)
 		}
-		if currentMode != tunneluser.AuthModePassword {
+		if !tunneluser.HasOnlyMode(username, tunneluser.AuthModePassword) {
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModePassword); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
@@ -71,7 +71,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		if err := tunneluser.SetupSSHKey(username, updatePubkey); err != nil {
 			return fmt.Errorf("failed to set SSH key: %w", err)
 		}
-		if currentMode != tunneluser.AuthModeKey {
+		if !tunneluser.HasOnlyMode(username, tunneluser.AuthModeKey) {
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModeKey); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
@@ -111,7 +111,7 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 		if err := tunneluser.SetPassword(username, password); err != nil {
 			return fmt.Errorf("failed to set password: %w", err)
 		}
-		if currentMode != tunneluser.AuthModePassword {
+		if !tunneluser.HasOnlyMode(username, tunneluser.AuthModePassword) {
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModePassword); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}
@@ -132,7 +132,7 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 		if err := tunneluser.SetupSSHKey(username, publicKey); err != nil {
 			return fmt.Errorf("failed to set SSH key: %w", err)
 		}
-		if currentMode != tunneluser.AuthModeKey {
+		if !tunneluser.HasOnlyMode(username, tunneluser.AuthModeKey) {
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModeKey); err != nil {
 				return fmt.Errorf("failed to switch auth mode: %w", err)
 			}

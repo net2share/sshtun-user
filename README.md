@@ -136,7 +136,11 @@ For key-based auth, add `-i <private_key>`.
 - Verbose logging for audit trails
 - Key users can log in with their key only: no password, no keyboard-interactive
 
-Upgrading (with `install.sh`, or `dnstm update` on dnstm servers) runs `configure --refresh`. So do user changes and the menu. It rewrites the key group's drop-in (`99-tunnel-key.conf`) if it is out of date, and moves users that older versions left in both groups to the group of their last mode switch. The other drop-ins are left as they are.
+Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
+- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit. The other drop-ins are left as they are.
+- **Moves users** that older versions left in both groups to the group of their last mode switch.
+
+sshd is reloaded only if its config passes `sshd -t`. While the key group's drop-in can't be refreshed, users can't be given key authentication.
 
 ### User Groups
 

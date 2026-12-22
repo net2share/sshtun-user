@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+
+	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 )
 
 const (
@@ -30,6 +32,9 @@ func ValidatePublicKey(key string) error {
 // SetupSSHKey configures an SSH public key for a tunnel user.
 func SetupSSHKey(username, publicKey string) error {
 	if err := ValidatePublicKey(publicKey); err != nil {
+		return err
+	}
+	if err := sshdconfig.CheckKeyLogin(); err != nil {
 		return err
 	}
 
