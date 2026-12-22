@@ -66,7 +66,22 @@ jobs:
             ARCH="armv7"
           fi
           OUTPUT="sshtun-user-${{ matrix.goos }}-${ARCH}"
-          go build -trimpath -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }}" -o "$OUTPUT" .
+          # The time of the tagged commit, in UTC: the same source always
+          # builds the same binary.
+          BUILD_TIME=$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)
+          go build -trimpath -ldflags="-s -w -X main.version=${{ needs.release-please.outputs.tag_name }} -X main.buildTime=${BUILD_TIME}" -o "$OUTPUT" .
+
+      - name: Check the version it prints
+        if: matrix.goarch == 'amd64'
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          out=$(./sshtun-user-linux-amd64 --version)
+          echo "$out"
+          case "$out" in
+            *" $TAG (built 20"*Z")") ;;
+            *) echo "::error::the binary does not print its version and build time"; exit 1 ;;
+          esac
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
