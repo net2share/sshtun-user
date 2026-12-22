@@ -40,6 +40,18 @@ func List() ([]UserInfo, error) {
 	passwordUsers = append(passwordUsers, primaryPasswordUsers...)
 	keyUsers = append(keyUsers, primaryKeyUsers...)
 
+	// Key users first: sshd applies the key group's rules to a user in both
+	for _, username := range keyUsers {
+		if seen[username] {
+			continue
+		}
+		seen[username] = true
+		users = append(users, UserInfo{
+			Username: username,
+			AuthMode: AuthModeKey,
+		})
+	}
+
 	// Add password auth users
 	for _, username := range passwordUsers {
 		if seen[username] {
@@ -52,35 +64,36 @@ func List() ([]UserInfo, error) {
 		})
 	}
 
-	// Add key auth users
-	for _, username := range keyUsers {
-		if seen[username] {
-			continue
-		}
-		seen[username] = true
-		users = append(users, UserInfo{
-			Username: username,
-			AuthMode: AuthModeKey,
-		})
-	}
-
 	return users, nil
 }
 
 // GetAuthMode returns the authentication mode for a specific user.
-// Returns an error if the user is not in any tunnel group.
+// Returns an error if the user is not in any tunnel group. A user in both
+// groups is a key user, as sshd applies the key group's rules first.
 func GetAuthMode(username string) (AuthMode, error) {
-	inPassword, _ := isInGroup(username, GroupPasswordAuth)
-	if inPassword {
-		return AuthModePassword, nil
-	}
-
 	inKey, _ := isInGroup(username, GroupKeyAuth)
 	if inKey {
 		return AuthModeKey, nil
 	}
 
+	inPassword, _ := isInGroup(username, GroupPasswordAuth)
+	if inPassword {
+		return AuthModePassword, nil
+	}
+
 	return "", fmt.Errorf("user '%s' is not a tunnel user", username)
+}
+
+// HasOnlyMode reports whether username is in mode's tunnel group and not in
+// the other one.
+func HasOnlyMode(username string, mode AuthMode) bool {
+	group, other := GroupPasswordAuth, GroupKeyAuth
+	if mode == AuthModeKey {
+		group, other = GroupKeyAuth, GroupPasswordAuth
+	}
+	in, _ := isInGroup(username, group)
+	inOther, _ := isInGroup(username, other)
+	return in && !inOther
 }
 
 // IsTunnelUser checks if a user is a tunnel user (member of any tunnel group).

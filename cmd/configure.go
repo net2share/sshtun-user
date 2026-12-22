@@ -5,12 +5,13 @@ import (
 
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/net2share/go-corelib/tui"
+	"github.com/net2share/sshtun-user/internal/menu"
 	"github.com/net2share/sshtun-user/pkg/fail2ban"
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 	"github.com/spf13/cobra"
 )
 
-var configureNoFail2ban bool
+var configureNoFail2ban, configureRefresh bool
 
 var configureCmd = &cobra.Command{
 	Use:   "configure",
@@ -20,6 +21,8 @@ var configureCmd = &cobra.Command{
 
 func init() {
 	configureCmd.Flags().BoolVar(&configureNoFail2ban, "no-fail2ban", false, "Skip fail2ban installation")
+	configureCmd.Flags().BoolVar(&configureRefresh, "refresh", false, "Bring a configured server up to this version (key-auth sshd drop-in and users); do nothing if not configured")
+	configureCmd.MarkFlagsMutuallyExclusive("refresh", "no-fail2ban")
 }
 
 func runConfigure(cmd *cobra.Command, args []string) error {
@@ -27,8 +30,12 @@ func runConfigure(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	if configureRefresh {
+		return menu.EnsureCurrent(true)
+	}
+
 	if sshdconfig.IsConfigured() {
-		return fmt.Errorf("sshd is already configured. Use 'sshtun-user uninstall config' to remove configuration first")
+		return fmt.Errorf("sshd is already configured. Use 'sshtun-user configure --refresh' to update it, or 'sshtun-user uninstall config' to remove it")
 	}
 
 	osInfo, err := osdetect.Detect()

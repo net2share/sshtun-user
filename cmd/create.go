@@ -39,6 +39,9 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	if !sshdconfig.IsConfigured() {
 		return fmt.Errorf("sshd not configured. Run 'sshtun-user configure' first")
 	}
+	if err := menu.EnsureCurrent(false); err != nil {
+		tui.PrintWarning("Could not bring the configuration up to date: " + err.Error())
+	}
 
 	osInfo, err := osdetect.Detect()
 	if err != nil {
@@ -84,12 +87,6 @@ func runCreateCLI(args []string) error {
 
 	if err := tunneluser.Create(cfg); err != nil {
 		return err
-	}
-
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
 	}
 
 	menu.PrintClientUsage(username, cfg.AuthMode)
@@ -186,15 +183,8 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 		return err
 	}
 
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
-	}
-
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
 	menu.PrintClientUsage(username, cfg.AuthMode)
 	return nil
 }
-

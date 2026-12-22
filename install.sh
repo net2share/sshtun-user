@@ -89,8 +89,15 @@ mv "$TMP_FILE" "${INSTALL_DIR}/${BINARY_NAME}"
 chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
 
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
+
+# An upgrade brings an already configured server up to the new version.
+if [ -f /etc/ssh/sshd_config.d/99-tunnel-base.conf ] &&
+    "${INSTALL_DIR}/${BINARY_NAME}" configure --help 2>/dev/null | grep -q -- '--refresh'; then
+    "${INSTALL_DIR}/${BINARY_NAME}" configure --refresh || warn "Could not bring the existing configuration up to date"
+fi
+
 echo ""
 echo "Usage:"
-echo "  sudo ${BINARY_NAME} <username>              # Interactive mode"
-echo "  sudo ${BINARY_NAME} --configure-only        # SSHD hardening only"
+echo "  sudo ${BINARY_NAME}                         # Interactive menu"
+echo "  sudo ${BINARY_NAME} configure               # SSHD hardening"
 echo "  sudo ${BINARY_NAME} --help                  # Show help"

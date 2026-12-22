@@ -33,6 +33,10 @@ func Run() error {
 		fmt.Printf("Detected OS: %s (package manager: %s)\n", osInfo.ID, osInfo.PackageManager)
 	}
 
+	if err := EnsureCurrent(false); err != nil {
+		tui.PrintWarning("Could not bring the configuration up to date: " + err.Error())
+	}
+
 	return runMenuLoop(osInfo)
 }
 
@@ -173,12 +177,6 @@ func createUserInteractive() error {
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 
-	if cfg.AuthMode == tunneluser.AuthModeKey {
-		if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-			tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
-		}
-	}
-
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
 	PrintClientUsage(username, cfg.AuthMode)
@@ -255,11 +253,13 @@ func updateUserPassword(username string, currentMode tunneluser.AuthMode) error 
 		return fmt.Errorf("failed to set password: %w", err)
 	}
 
-	if currentMode != tunneluser.AuthModePassword {
+	if !tunneluser.HasOnlyMode(username, tunneluser.AuthModePassword) {
 		if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModePassword); err != nil {
 			return fmt.Errorf("failed to switch auth mode: %w", err)
 		}
-		fmt.Printf("Switched '%s' from %s to password authentication\n", username, currentMode)
+		if currentMode != tunneluser.AuthModePassword { // else it only left the other group
+			fmt.Printf("Switched '%s' from %s to password authentication\n", username, currentMode)
+		}
 	}
 
 	fmt.Println()
@@ -278,15 +278,13 @@ func updateUserKey(username string, currentMode tunneluser.AuthMode) error {
 		return fmt.Errorf("failed to set SSH key: %w", err)
 	}
 
-	if currentMode != tunneluser.AuthModeKey {
+	if !tunneluser.HasOnlyMode(username, tunneluser.AuthModeKey) {
 		if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModeKey); err != nil {
 			return fmt.Errorf("failed to switch auth mode: %w", err)
 		}
-		fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
-	}
-
-	if err := sshdconfig.AddAuthorizedKeysDirective(); err != nil {
-		tui.PrintWarning("Could not add AuthorizedKeysFile directive: " + err.Error())
+		if currentMode != tunneluser.AuthModeKey { // else it only left the other group
+			fmt.Printf("Switched '%s' from %s to key authentication\n", username, currentMode)
+		}
 	}
 
 	fmt.Println()

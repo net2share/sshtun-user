@@ -95,6 +95,9 @@ sudo sshtun-user update myuser --pubkey "ssh-ed25519 AAAA..."
 
 # Skip fail2ban during configure
 sudo sshtun-user configure --no-fail2ban
+
+# After upgrading: bring the sshd configuration and users up to this version
+sudo sshtun-user configure --refresh
 ```
 
 ### Options
@@ -104,6 +107,7 @@ sudo sshtun-user configure --no-fail2ban
 | `--insecure-password <pass>` | Set password (visible in process list/history) |
 | `--pubkey <key>`             | Set SSH public key for key-based auth          |
 | `--no-fail2ban`              | Skip fail2ban installation/configuration       |
+| `--refresh`                  | `configure` only: update a configured server   |
 | `--version`, `-v`            | Show version                                   |
 | `--help`, `-h`               | Show help                                      |
 
@@ -130,6 +134,13 @@ For key-based auth, add `-i <private_key>`.
 - Disabled: X11 forwarding, agent forwarding, remote forwarding, PTY
 - ForceCommand prevents shell access
 - Verbose logging for audit trails
+- Key users can log in with their key only: no password, no keyboard-interactive
+
+Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
+- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The other drop-ins are left as they are.
+- **Moves users** that older versions left in both groups to the group of their last mode switch.
+
+sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in has no `AuthorizedKeysFile` line and can't be refreshed, users can't be given key authentication until it is.
 
 ### User Groups
 
