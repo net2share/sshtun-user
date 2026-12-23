@@ -203,3 +203,7 @@ Needs systemd, and OpenSSH 8.2 or newer with `/etc/ssh/sshd_config` in place.
 - Debian, Ubuntu, Linux Mint, Pop!\_OS (apt)
 - Arch, Manjaro, EndeavourOS (pacman)
 - openSUSE Leap, SLES (zypper)
+
+## License
+
+[MIT](LICENSE)
