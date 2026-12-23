@@ -9,6 +9,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 )
@@ -59,10 +60,37 @@ func Exists(username string) bool {
 	return err == nil
 }
 
-// Create creates a new tunnel user with the specified configuration.
-func Create(cfg *Config) error {
-	if cfg.Username == "" {
+// checkNewUsername refuses names that are unsafe as a file name or a line in
+// the files this package writes. useradd has its own, stricter rules.
+func checkNewUsername(name string) error {
+	if name == "" {
 		return fmt.Errorf("username is required")
+	}
+	if strings.HasPrefix(name, "-") || strings.HasPrefix(name, ".") || strings.ContainsFunc(name, func(r rune) bool {
+		return r == '/' || r == ':' || unicode.IsSpace(r) || unicode.IsControl(r)
+	}) {
+		return fmt.Errorf("invalid username %q: it cannot start with '-' or '.', or contain '/', ':' or whitespace", name)
+	}
+	return nil
+}
+
+// Create creates a new tunnel user with the specified configuration, or
+// changes an existing tunnel user to it.
+func Create(cfg *Config) error {
+	// Everything is checked before the user exists, rather than leaving one
+	// half-created.
+	if err := checkNewUsername(cfg.Username); err != nil {
+		return err
+	}
+	if Exists(cfg.Username) && !IsTunnelUser(cfg.Username) {
+		return fmt.Errorf("user '%s' already exists and is not a tunnel user", cfg.Username)
+	}
+	if cfg.AuthMode == AuthModeKey {
+		if err := ValidatePublicKey(strings.TrimSpace(cfg.PublicKey)); err != nil {
+			return err
+		}
+	} else if err := checkPassword(strings.TrimSuffix(cfg.Password, "\n")); err != nil {
+		return err
 	}
 
 	// Ensure groups exist
@@ -74,7 +102,6 @@ func Create(cfg *Config) error {
 	userGroup := GroupPasswordAuth
 	if cfg.AuthMode == AuthModeKey {
 		userGroup = GroupKeyAuth
-		// Before the user exists, rather than half-created.
 		if err := sshdconfig.CheckKeyLogin(); err != nil {
 			return err
 		}

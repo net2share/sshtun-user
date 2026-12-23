@@ -515,6 +515,7 @@ func uninstallConfig() error {
 	fmt.Println("\nThis will remove:")
 	fmt.Println("  - Tunnel groups (sshtunnel-password, sshtunnel-key)")
 	fmt.Println("  - sshd hardening configuration files")
+	fmt.Println("  - The fail2ban jail, so SSH logins it covers are no longer banned")
 	fmt.Println("  - Authorized keys directory (if empty)")
 
 	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
@@ -537,6 +538,13 @@ func uninstallConfig() error {
 		} else {
 			fmt.Println("  sshd configuration removed")
 		}
+	}
+
+	fmt.Println("Removing the fail2ban jail...")
+	if removed, err := fail2ban.Remove(); err != nil {
+		tui.PrintWarning("fail2ban: " + err.Error())
+	} else if removed {
+		fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
 	}
 
 	fmt.Println("Removing tunnel groups...")
@@ -569,6 +577,7 @@ func uninstallAll() error {
 	if configured {
 		fmt.Println("  - Remove tunnel groups")
 		fmt.Println("  - Remove sshd hardening configuration")
+		fmt.Println("  - Remove the fail2ban jail, so SSH logins it covers are no longer banned")
 	}
 	fmt.Println("  - Clean up authorized keys and deny files")
 
@@ -606,6 +615,13 @@ func uninstallAll() error {
 			fmt.Println("  sshd configuration removed")
 		}
 
+		fmt.Println("Removing the fail2ban jail...")
+		if removed, err := fail2ban.Remove(); err != nil {
+			tui.PrintWarning("fail2ban: " + err.Error())
+		} else if removed {
+			fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
+		}
+
 		fmt.Println("Removing tunnel groups...")
 		if err := tunneluser.DeleteGroups(); err != nil {
 			tui.PrintWarning("Group removal warning: " + err.Error())
@@ -627,6 +643,7 @@ func PromptPassword(username string) (string, error) {
 	password, ok, err := tui.RunInput(tui.InputConfig{
 		Title:       "Password",
 		Description: fmt.Sprintf("Enter password for '%s' (leave empty to auto-generate)", username),
+		Password:    true,
 	})
 	if err != nil {
 		return "", err

@@ -3,6 +3,7 @@ package tunneluser
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -28,8 +29,29 @@ func GeneratePassword() (string, error) {
 	return password, nil
 }
 
+// maxPasswordLen is the longest password sshd accepts at login.
+const maxPasswordLen = 1024
+
+// checkPassword refuses what chpasswd would not read as one password: it
+// takes a line for each user, so a line break could set another user's.
+func checkPassword(password string) error {
+	switch {
+	case password == "":
+		return errors.New("the password is empty")
+	case len(password) > maxPasswordLen:
+		return fmt.Errorf("the password is longer than %d bytes", maxPasswordLen)
+	case strings.ContainsAny(password, "\r\n\x00"):
+		return errors.New("the password contains a line break or a null character")
+	}
+	return nil
+}
+
 // SetPassword sets the password for a user using chpasswd.
 func SetPassword(username, password string) error {
+	password = strings.TrimSuffix(password, "\n")
+	if err := checkPassword(password); err != nil {
+		return err
+	}
 	cmd := exec.Command("chpasswd")
 	cmd.Stdin = strings.NewReader(fmt.Sprintf("%s:%s", username, password))
 	if err := cmd.Run(); err != nil {

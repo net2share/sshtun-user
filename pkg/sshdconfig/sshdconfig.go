@@ -2,6 +2,8 @@
 package sshdconfig
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -148,8 +150,20 @@ func EnsureIncludeDirective() error {
 	return nil
 }
 
-// Configure writes all sshd configuration files.
-func Configure() error {
+// Configure writes all sshd configuration files, and reloads sshd if they are
+// valid. If not, everything is put back as it was: sshd would not start again
+// with an invalid config.
+func Configure() (err error) {
+	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, restore())
+		}
+	}()
+
 	// Ensure Include directive is present
 	if err := EnsureIncludeDirective(); err != nil {
 		return err
@@ -166,10 +180,7 @@ func Configure() error {
 		}
 	}
 
-	// Validate configuration
 	if err := Validate(); err != nil {
-		// Remove configs on validation failure
-		Remove()
 		return err
 	}
 
@@ -184,6 +195,41 @@ func Configure() error {
 	fmt.Printf("  - Key auth: %s\n", KeyAuthConfig)
 
 	return nil
+}
+
+// snapshot reads files and returns a function that puts back those that have
+// changed since, and removes those that did not exist.
+func snapshot(paths ...string) (restore func() error, err error) {
+	old := make(map[string][]byte)
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		switch {
+		case err == nil:
+			old[path] = data
+		case !os.IsNotExist(err):
+			return nil, fmt.Errorf("failed to read %s: %w", path, err)
+		}
+	}
+	return func() error {
+		var errs []error
+		for _, path := range paths {
+			data, existed := old[path]
+			if !existed {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					errs = append(errs, fmt.Errorf("failed to remove %s: %w", path, err))
+				}
+				continue
+			}
+			if now, err := os.ReadFile(path); err == nil && bytes.Equal(now, data) {
+				continue
+			}
+			// Written in place, which keeps the file's owner and mode.
+			if err := os.WriteFile(path, data, 0644); err != nil {
+				errs = append(errs, fmt.Errorf("failed to restore %s: %w", path, err))
+			}
+		}
+		return errors.Join(errs...)
+	}, nil
 }
 
 // RefreshKeyConfig rewrites the key group's drop-in if an older version
