@@ -3,9 +3,11 @@ package tunneluser
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
+	"unicode"
 )
 
 // GeneratePassword generates a secure random password (16 chars, alphanumeric).
@@ -28,8 +30,21 @@ func GeneratePassword() (string, error) {
 	return password, nil
 }
 
+// checkPassword refuses what chpasswd would not read as one password: it
+// takes a line for each user, so a line break could set another user's.
+func checkPassword(password string) error {
+	if strings.ContainsFunc(password, unicode.IsControl) {
+		return errors.New("the password contains a line break or another control character")
+	}
+	return nil
+}
+
 // SetPassword sets the password for a user using chpasswd.
 func SetPassword(username, password string) error {
+	password = strings.TrimSuffix(password, "\n")
+	if err := checkPassword(password); err != nil {
+		return err
+	}
 	cmd := exec.Command("chpasswd")
 	cmd.Stdin = strings.NewReader(fmt.Sprintf("%s:%s", username, password))
 	if err := cmd.Run(); err != nil {

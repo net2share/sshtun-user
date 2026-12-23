@@ -63,7 +63,7 @@ sudo sshtun-user create myuser
 sudo sshtun-user update myuser
 
 # List all tunnel users
-sudo sshtun-user list
+sudo sshtun-user list          # without a terminal: one "name<TAB>mode" line per user
 
 # Delete a tunnel user
 sudo sshtun-user delete myuser
@@ -161,6 +161,8 @@ Tunnel users are detected by their membership in these groups.
 - Reads the systemd journal, and uses nftables or iptables, whichever is installed, if the default ban action's tool is missing
 - Setup fails with a warning if the jail does not become active
 
+The jail covers SSH on port 22. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
+
 Up to v0.3.7 the generated jail never worked. `sshtun-user configure --refresh`, the menu, and creating or updating a user replace it if it was not edited. If fail2ban is neither running nor enabled at boot, it stays off, and they say how to turn it on.
 
 ## Uninstall
@@ -180,10 +182,21 @@ sudo sshtun-user uninstall all
 
 Or use the interactive menu for guided uninstall with confirmation prompts.
 
+## What Tunnel Users Can Reach
+
+Local forwarding (`-L`, `-D`) reaches everything the server itself can reach, including services on its own `127.0.0.1` and private network. Give those services a login, or block the tunnel groups with a firewall rule. For example, for a service on port 8080:
+
+```bash
+for g in sshtunnel-password sshtunnel-key; do
+  sudo iptables -I OUTPUT -o lo -p tcp --dport 8080 -m owner --gid-owner "$g" -j REJECT
+done
+```
+
 ## Supported Distributions
 
-- Fedora, RHEL, CentOS, Rocky, Alma, Oracle Linux (dnf/yum)
+Needs systemd, and OpenSSH 8.2 or newer with `/etc/ssh/sshd_config` in place.
+
+- Fedora, RHEL 9+, CentOS Stream, Rocky, Alma, Oracle Linux (dnf/yum)
 - Debian, Ubuntu, Linux Mint, Pop!\_OS (apt)
 - Arch, Manjaro, EndeavourOS (pacman)
-- openSUSE, SLES (zypper)
-- Alpine (apk)
+- openSUSE Leap, SLES (zypper)

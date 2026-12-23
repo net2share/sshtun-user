@@ -59,7 +59,7 @@ echo "Detected: ${OS}/${ARCH}"
 
 # Get latest release
 echo "Fetching latest release..."
-LATEST_RELEASE=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/')
+LATEST_RELEASE=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/')
 
 if [ -z "$LATEST_RELEASE" ]; then
     error "Failed to fetch latest release"
@@ -72,15 +72,19 @@ DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${B
 echo "Downloading from: ${DOWNLOAD_URL}"
 
 TMP_FILE=$(mktemp)
-if ! curl -sL "$DOWNLOAD_URL" -o "$TMP_FILE"; then
-    rm -f "$TMP_FILE"
+trap 'rm -f "$TMP_FILE"' EXIT
+if ! curl -fsSL "$DOWNLOAD_URL" -o "$TMP_FILE"; then
     error "Failed to download binary"
 fi
 
 # Verify download
-if [ ! -s "$TMP_FILE" ]; then
-    rm -f "$TMP_FILE"
-    error "Downloaded file is empty"
+ASSET="${DOWNLOAD_URL##*/}"
+EXPECTED=$(curl -fsSL "${DOWNLOAD_URL%/*}/SHA256SUMS" | awk -v f="$ASSET" '$2 == f || $2 == "*" f { print $1 }') || true
+if [ -z "$EXPECTED" ]; then
+    error "Could not get the checksum of ${ASSET}"
+fi
+if [ "$(sha256sum "$TMP_FILE" | cut -d' ' -f1)" != "$EXPECTED" ]; then
+    error "Checksum of ${ASSET} does not match"
 fi
 
 # Install

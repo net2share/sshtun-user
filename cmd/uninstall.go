@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/net2share/go-corelib/osdetect"
+	"github.com/net2share/sshtun-user/pkg/fail2ban"
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 	"github.com/net2share/sshtun-user/pkg/tunneluser"
 	"github.com/spf13/cobra"
@@ -16,7 +17,7 @@ var uninstallCmd = &cobra.Command{
 
 Subcommands:
   users    Delete all tunnel users
-  config   Remove configuration (groups, sshd config)
+  config   Remove configuration (groups, sshd config, fail2ban jail)
   all      Complete uninstall (users + configuration)
 
 Examples:
@@ -81,6 +82,13 @@ func uninstallConfigCLI() error {
 		fmt.Println("  sshd configuration removed")
 	}
 
+	fmt.Println("Removing the fail2ban jail...")
+	if removed, err := fail2ban.Remove(); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	} else if removed {
+		fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
+	}
+
 	fmt.Println("Removing tunnel groups...")
 	if err := tunneluser.DeleteGroups(); err != nil {
 		fmt.Printf("Warning: %v\n", err)
@@ -133,6 +141,13 @@ func uninstallAllCLI() error {
 			fmt.Printf("Warning: %v\n", err)
 		} else {
 			fmt.Println("  sshd configuration removed")
+		}
+
+		fmt.Println("Removing the fail2ban jail...")
+		if removed, err := fail2ban.Remove(); err != nil {
+			fmt.Printf("Warning: %v\n", err)
+		} else if removed {
+			fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
 		}
 
 		fmt.Println("Removing tunnel groups...")
