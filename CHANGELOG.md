@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.10](https://github.com/net2share/sshtun-user/compare/v0.3.9...v0.3.10) (2026-12-23)
+
+
+### Bug Fixes
+
+* **fail2ban:** cover the ports sshd listens on ([#28](https://github.com/net2share/sshtun-user/issues/28)) ([e2453e8](https://github.com/net2share/sshtun-user/commit/e2453e80ff9ad9093aa5962eace56eba91a6023d))
+
 ## [0.3.9](https://github.com/net2share/sshtun-user/compare/v0.3.8...v0.3.9) (2026-12-23)
 
 
