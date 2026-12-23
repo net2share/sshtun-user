@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.8](https://github.com/net2share/sshtun-user/compare/v0.3.7...v0.3.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* make the fail2ban jail work, and repair the broken one ([#24](https://github.com/net2share/sshtun-user/issues/24)) ([0cc8651](https://github.com/net2share/sshtun-user/commit/0cc865144fe08a32caa451773a7dec6164e2eca0))
+
 ## [0.3.7](https://github.com/net2share/sshtun-user/compare/v0.3.6...v0.3.7) (2026-12-22)
 
 
