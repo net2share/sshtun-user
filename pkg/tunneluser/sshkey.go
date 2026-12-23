@@ -1,13 +1,15 @@
 package tunneluser
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 	"golang.org/x/crypto/ssh"
@@ -29,11 +31,27 @@ func ValidatePublicKey(key string) error {
 	if !matched {
 		return fmt.Errorf("invalid public key format")
 	}
-	if strings.ContainsFunc(key, unicode.IsControl) {
+	if strings.ContainsAny(key, "\r\n\x00") {
 		return fmt.Errorf("invalid public key: it must be a single line")
 	}
-	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil {
+	if fields := strings.Fields(key); fields[0] == "ssh-dss" {
+		// x/crypto cannot parse these; sshd still can, where allowed to.
+		prefix := binary.BigEndian.AppendUint32(nil, uint32(len(fields[0])))
+		prefix = append(prefix, fields[0]...)
+		if len(fields) < 2 {
+			return fmt.Errorf("invalid public key: the key itself is missing")
+		}
+		if blob, err := base64.StdEncoding.DecodeString(fields[1]); err != nil || !bytes.HasPrefix(blob, prefix) {
+			return fmt.Errorf("invalid public key: not an %s key", fields[0])
+		}
+		return nil
+	}
+	_, _, options, _, err := ssh.ParseAuthorizedKey([]byte(key))
+	if err != nil {
 		return fmt.Errorf("invalid public key: %w", err)
+	}
+	if len(options) > 0 { // such as the type pasted twice
+		return fmt.Errorf("invalid public key: unexpected %q before the key", strings.Join(options, ","))
 	}
 	return nil
 }

@@ -515,6 +515,7 @@ func uninstallConfig() error {
 	fmt.Println("\nThis will remove:")
 	fmt.Println("  - Tunnel groups (sshtunnel-password, sshtunnel-key)")
 	fmt.Println("  - sshd hardening configuration files")
+	fmt.Println("  - The fail2ban jail, so SSH logins it covers are no longer banned")
 	fmt.Println("  - Authorized keys directory (if empty)")
 
 	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
@@ -576,6 +577,7 @@ func uninstallAll() error {
 	if configured {
 		fmt.Println("  - Remove tunnel groups")
 		fmt.Println("  - Remove sshd hardening configuration")
+		fmt.Println("  - Remove the fail2ban jail, so SSH logins it covers are no longer banned")
 	}
 	fmt.Println("  - Clean up authorized keys and deny files")
 

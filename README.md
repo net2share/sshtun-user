@@ -189,14 +189,17 @@ Local forwarding (`-L`, `-D`) reaches everything the server itself can reach, in
 ```bash
 for g in sshtunnel-password sshtunnel-key; do
   sudo iptables -I OUTPUT -o lo -p tcp --dport 8080 -m owner --gid-owner "$g" -j REJECT
+  sudo ip6tables -I OUTPUT -o lo -p tcp --dport 8080 -m owner --gid-owner "$g" -j REJECT
 done
 ```
+
+These rules are gone after a reboot unless you save them, for example with `iptables-persistent`.
 
 ## Supported Distributions
 
 Needs systemd, and OpenSSH 8.2 or newer with `/etc/ssh/sshd_config` in place.
 
-- Fedora, RHEL 9+, CentOS Stream, Rocky, Alma, Oracle Linux (dnf/yum)
+- Fedora, and version 9 or newer of RHEL, CentOS Stream, Rocky, Alma and Oracle Linux (dnf)
 - Debian, Ubuntu, Linux Mint, Pop!\_OS (apt)
 - Arch, Manjaro, EndeavourOS (pacman)
 - openSUSE Leap, SLES (zypper)
