@@ -158,6 +158,10 @@ Tunnel users are detected by their membership in these groups.
 
 - Bans IPs after 5 failed attempts in 10 minutes
 - 1-hour ban, doubling for repeat offenders (max 1 week)
+- Reads the journal where sshd has no log file, and uses nftables or iptables, whichever is installed, if the default ban action's tool is missing
+- Setup fails with a warning if the jail does not become active
+
+Up to v0.3.7 the generated jail never worked. `sshtun-user configure --refresh`, the menu, and creating or updating a user replace it if it was not edited.
 
 ## Uninstall
 

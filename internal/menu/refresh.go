@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/net2share/go-corelib/tui"
+	"github.com/net2share/sshtun-user/pkg/fail2ban"
 	"github.com/net2share/sshtun-user/pkg/sshdconfig"
 	"github.com/net2share/sshtun-user/pkg/tunneluser"
 )
@@ -14,6 +16,8 @@ import (
 // changed, so a key user never depends on an outdated drop-in. explicit
 // (configure --refresh) also reloads sshd when nothing changed, and says so
 // when everything is current. sshd is reloaded only with a valid config. It
+// also repairs the broken fail2ban jail of older versions; a failure there is
+// an error only if explicit, as users can be managed without fail2ban. It
 // does nothing on a server that is not configured.
 func EnsureCurrent(explicit bool) error {
 	if !sshdconfig.IsConfigured() {
@@ -41,10 +45,16 @@ func EnsureCurrent(explicit bool) error {
 		fmt.Printf("User '%s' was in both tunnel groups; now %s authentication only\n", u.Username, u.AuthMode)
 	}
 	errs = append(errs, err)
+	jailRepaired, err := fail2ban.Repair()
+	if err != nil && !explicit {
+		tui.PrintWarning("fail2ban: " + err.Error())
+	} else {
+		errs = append(errs, err)
+	}
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	if explicit && !changed && len(repaired) == 0 {
+	if explicit && !changed && len(repaired) == 0 && !jailRepaired {
 		fmt.Println("Already up to date")
 	}
 	return nil
