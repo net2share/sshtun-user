@@ -89,7 +89,7 @@ func TestSetup(t *testing.T) {
 		wantErr         bool
 		calls, noCalls  []string
 	}{
-		{name: "running", jail: brokenJail, active: true, client: nft, want: wantJail, calls: []string{"client reload"}, noCalls: []string{"systemctl restart", "systemctl enable"}},
+		{name: "running", jail: brokenJail, active: true, client: nft + "reload) grep -q 'not finished' $jail && echo marked >> $log;; ", want: wantJail, calls: []string{"client reload", "marked"}, noCalls: []string{"systemctl restart", "systemctl enable"}},
 		{name: "crashed", jail: brokenJail, enabled: true, client: nft, want: wantJail, calls: []string{"systemctl reset-failed", "systemctl restart"}},
 		{name: "interrupted", jail: unfinished + "x", active: true, client: nft, want: wantJail},
 		{name: "off", jail: brokenJail, want: brokenJail, noCalls: []string{"systemctl restart", "client"}},
@@ -100,6 +100,8 @@ func TestSetup(t *testing.T) {
 		{name: "bad config", jail: brokenJail, active: true, client: nft + "-t) exit 1;; ", want: brokenJail, wantErr: true, noCalls: []string{"client reload", "systemctl restart"}},
 		{name: "dump fails", jail: brokenJail, active: true, client: "-d) exit 1;; ", want: brokenJail, wantErr: true, noCalls: []string{"client reload"}},
 		{name: "reload fails", jail: brokenJail, active: true, client: nft + "reload) grep -q '= auto' $jail && echo restored >> $log;; ", want: brokenJail, wantErr: true, calls: []string{"restored"}, noCalls: []string{"systemctl restart"}},
+		{name: "interrupted, reload fails", jail: unfinished + "x", active: true, client: nft + "reload) grep -q '= auto' $jail && echo restored >> $log;; ", want: brokenJail, wantErr: true, calls: []string{"restored"}},
+		{name: "interrupted, down, fails", jail: unfinished + "x", enabled: true, client: nft + "status) exit 1;; ", want: brokenJail, wantErr: true, calls: []string{"restored"}},
 		{name: "never active", jail: brokenJail, active: true, client: nft + "status) exit 1;; ", want: brokenJail, wantErr: true},
 		{name: "fresh", fresh: true, client: nft, want: wantJail, calls: []string{"systemctl restart", "systemctl enable"}},
 		{name: "fresh fails", fresh: true, client: nft + "status) exit 1;; ", wantErr: true, noCalls: []string{"systemctl enable"}},
@@ -121,7 +123,7 @@ func TestSetup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			script("systemctl", fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; esac\n", tt.active, tt.enabled))
+			script("systemctl", fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; restart) if grep -qs '= auto' $jail; then echo restored >> $log; fi;; esac\n", tt.active, tt.enabled))
 			script("fail2ban-client", "case $1 in "+tt.client+"esac\n")
 			script("nft", "")
 			if err := os.Symlink(grep, filepath.Join(dir, "grep")); err != nil {

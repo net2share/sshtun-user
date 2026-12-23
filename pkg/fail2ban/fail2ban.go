@@ -78,7 +78,7 @@ bantime.maxtime = 1w
 
 // unfinished starts a jail that is not known to work yet, so that Repair
 // also replaces one left by an interrupted setup.
-const unfinished = "# sshtun-user has not finished setting up this jail\n"
+const unfinished = "# sshtun-user has not finished setting up this jail; changes here are lost\n"
 
 // jail returns the jail configuration. journal adds journalDefault. An empty
 // banaction keeps the system's default.
@@ -177,7 +177,12 @@ func setup() (err error) {
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return fmt.Errorf("failed to read jail config: %w", readErr)
 	}
-	wasActive := unitIs("active")
+	if strings.HasPrefix(string(old), unfinished) {
+		// It may be what keeps fail2ban from loading. fail2ban skips the
+		// broken jail, and Repair tries again.
+		old = []byte(brokenJail)
+	}
+	wanted := unitIs("active") || unitIs("enabled")
 	reloaded := false
 	defer func() {
 		if err == nil {
@@ -187,13 +192,13 @@ func setup() (err error) {
 		if readErr != nil {
 			undoErr = os.Remove(jailPath)
 		} else {
-			undoErr = os.WriteFile(jailPath, old, 0644)
+			undoErr = writeFile(string(old))
 		}
 		if undoErr != nil && !errors.Is(undoErr, os.ErrNotExist) {
 			err = errors.Join(err, fmt.Errorf("failed to restore jail config: %w", undoErr))
 		}
 		// A failed reload unloads every jail.
-		if wasActive && reloaded {
+		if wanted && reloaded {
 			if undoErr := reload(); undoErr != nil {
 				err = errors.Join(err, fmt.Errorf("fail2ban's other jails may be down: %w", undoErr))
 			}
@@ -213,8 +218,15 @@ func setup() (err error) {
 	return writeFile(content)
 }
 
+// writeFile replaces the jail file in one step.
 func writeFile(content string) error {
-	if err := os.WriteFile(jailPath, []byte(content), 0644); err != nil {
+	tmp := jailPath + ".tmp" // fail2ban reads only *.conf and *.local
+	err := os.WriteFile(tmp, []byte(content), 0644)
+	if err == nil {
+		err = os.Rename(tmp, jailPath)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to write jail config: %w", err)
 	}
 	return nil
