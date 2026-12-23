@@ -199,6 +199,7 @@ func setup() (err error) {
 		}
 		// A failed reload unloads every jail.
 		if wanted && reloaded {
+			stopJail()
 			if undoErr := reload(); undoErr != nil {
 				err = errors.Join(err, fmt.Errorf("fail2ban's other jails may be down: %w", undoErr))
 			}
@@ -212,17 +213,26 @@ func setup() (err error) {
 		return err
 	}
 	reloaded = true
-	if unitIs("active") {
-		// A reload keeps the firewall rules of earlier bans, with the ports
-		// they were made for. Stopping the jail removes them, while it still
-		// knows those ports; it keeps the bans. It fails if there is no
-		// such jail.
-		_, _ = run("fail2ban-client", "stop", "sshtunnel")
-	}
+	stopJail()
 	if err := activate(); err != nil {
 		return err
 	}
 	return writeFile(content)
+}
+
+// stopJail stops the jail if it runs, which keeps its bans but removes their
+// firewall rules. A reload would keep those, with the ports they were made
+// for; only the running jail knows which ones. With firewalld, fail2ban
+// removes them one by one, several a second.
+func stopJail() {
+	if !unitIs("active") {
+		return
+	}
+	note := time.AfterFunc(5*time.Second, func() {
+		fmt.Println("Waiting for fail2ban to remove the firewall rules of its bans; with many bans this takes minutes...")
+	})
+	defer note.Stop()
+	_, _ = runFor(slowLimit, "fail2ban-client", "stop", "sshtunnel") // fails without such a jail
 }
 
 // writeFile replaces the jail file in one step.
@@ -279,9 +289,16 @@ func configError(output string) error {
 	return fmt.Errorf("fail2ban refuses its configuration (check with 'fail2ban-client -t'):\n%s", output)
 }
 
+// slowLimit is for what may take fail2ban long with thousands of bans.
+const slowLimit = 20 * time.Minute
+
 // run runs a command with a time limit and returns its output.
 func run(name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	return runFor(time.Minute, name, args...)
+}
+
+func runFor(limit time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = time.Second
@@ -333,8 +350,12 @@ func Repair() (bool, error) {
 // waits until it does.
 func updatePort(old string) (bool, error) {
 	port := sshPort()
-	if port == "" || port == old || !unitIs("active") {
+	if port == "" || port == old {
 		return false, nil
+	}
+	if !unitIs("active") {
+		fmt.Printf("The fail2ban jail 'sshtunnel' covers port %s, but sshd uses %s. fail2ban is not running; once it is, run: sshtun-user configure --refresh\n", portText(old), portText(port))
+		return true, nil
 	}
 	if err := setup(); err != nil {
 		return false, fmt.Errorf("could not update the ports of the fail2ban jail 'sshtunnel': %w", err)
@@ -401,11 +422,11 @@ func reload() error {
 		}
 		return nil
 	}
-	out, err := run("fail2ban-client", "reload")
+	out, err := runFor(slowLimit, "fail2ban-client", "reload")
 	if err != nil {
 		// It may only just have started.
 		time.Sleep(4 * checkWait)
-		out, err = run("fail2ban-client", "reload")
+		out, err = runFor(slowLimit, "fail2ban-client", "reload")
 	}
 	if err != nil {
 		return fmt.Errorf("failed to reload fail2ban: %s", out)
