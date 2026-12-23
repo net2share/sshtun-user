@@ -16,7 +16,9 @@ const defaultPort = "ssh"
 // cannot find out.
 func sshPort() string {
 	var listen []string
-	if out, err := run("sshd", "-T"); err == nil {
+	// A Match block may need the details of a connection; any will do, since
+	// it cannot change where sshd listens.
+	if out, err := run("sshd", "-T", "-C", "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22"); err == nil {
 		listen = sshdListen(out)
 	}
 	for _, unit := range []string{"ssh.socket", "sshd.socket"} {
@@ -68,6 +70,23 @@ func portSetting(listen []string) string {
 		s = append(s, strconv.Itoa(p))
 	}
 	return strings.Join(s, ",")
+}
+
+// portLines returns the jail's port setting. The comment tells ports written
+// by sshtun-user from an admin's; the setting for port 22 is as in v0.3.8.
+func portLines(port string) string {
+	if port == defaultPort {
+		return "port = " + port
+	}
+	return "# Ports of sshd, found by sshtun-user: " + port + "\nport = " + port
+}
+
+// portText returns a port setting for messages.
+func portText(port string) string {
+	if port == defaultPort {
+		return "22"
+	}
+	return port
 }
 
 var portLine = regexp.MustCompile(`(?m)^port = (.*)$`)

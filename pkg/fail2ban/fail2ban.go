@@ -62,7 +62,7 @@ sshd_backend = systemd
 
 const jailBody = `[sshtunnel]
 enabled = true
-port = %s
+%s
 filter = sshd
 # The journal has sshd's messages also where a log file is no longer written
 backend = systemd
@@ -94,7 +94,7 @@ func jail(port string, journal bool, banaction string) string {
 	if journal {
 		b.WriteString(journalDefault)
 	}
-	fmt.Fprintf(&b, jailBody, port)
+	fmt.Fprintf(&b, jailBody, portLines(port))
 	if banaction != "" {
 		b.WriteString("# The default ban action needs a firewall tool that is not available here\n")
 		b.WriteString("banaction = " + banaction + "\n")
@@ -212,6 +212,13 @@ func setup() (err error) {
 		return err
 	}
 	reloaded = true
+	if unitIs("active") {
+		// A reload keeps the firewall rules of earlier bans, with the ports
+		// they were made for. Stopping the jail removes them, while it still
+		// knows those ports; it keeps the bans. It fails if there is no
+		// such jail.
+		_, _ = run("fail2ban-client", "stop", "sshtunnel")
+	}
 	if err := activate(); err != nil {
 		return err
 	}
@@ -237,6 +244,7 @@ func writeFile(content string) error {
 func writeJail() (string, error) {
 	port := sshPort()
 	if port == "" {
+		fmt.Println("Warning: could not find out which ports sshd uses; the jail covers port 22 only")
 		port = defaultPort
 	}
 	journal, banaction := false, ""
@@ -321,25 +329,17 @@ func Repair() (bool, error) {
 }
 
 // updatePort replaces a working jail that covers port old if sshd uses
-// others, and reports whether it did. Where fail2ban is off, it waits until
-// it is turned on.
+// others, and reports whether it did. Where fail2ban is not running, that
+// waits until it does.
 func updatePort(old string) (bool, error) {
 	port := sshPort()
-	if port == "" || port == old || !unitIs("active") && !unitIs("enabled") {
+	if port == "" || port == old || !unitIs("active") {
 		return false, nil
 	}
 	if err := setup(); err != nil {
 		return false, fmt.Errorf("could not update the ports of the fail2ban jail 'sshtunnel': %w", err)
 	}
-	// A reload keeps the firewall rule of an address banned before, which has
-	// the old port. A restart of the jail makes it anew, and keeps the bans.
-	if out, err := run("fail2ban-client", "restart", "sshtunnel"); err != nil {
-		return true, fmt.Errorf("the fail2ban jail 'sshtunnel' has new ports, but could not be restarted: %s", out)
-	}
-	if err := waitActive(); err != nil {
-		return true, err
-	}
-	fmt.Printf("The fail2ban jail 'sshtunnel' now covers port %s (it covered %s)\n", port, strings.Replace(old, defaultPort, "22", 1))
+	fmt.Printf("The fail2ban jail 'sshtunnel' now covers port %s (it covered %s)\n", portText(port), portText(old))
 	return true, nil
 }
 
@@ -381,11 +381,6 @@ func activate() error {
 	if err := reload(); err != nil {
 		return err
 	}
-	return waitActive()
-}
-
-// waitActive waits for the jail to become active.
-func waitActive() error {
 	for range 20 {
 		if isJailActive() {
 			return nil

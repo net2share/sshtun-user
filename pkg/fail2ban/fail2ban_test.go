@@ -78,7 +78,9 @@ func TestSetup(t *testing.T) {
 		return "-d) echo \"['set', 'sshtunnel', 'addaction', '" + name + "']\";; "
 	}
 	nft := action("nftables-multiport")
-	onPort := func(jail, port string) string { return strings.Replace(jail, "port = ssh\n", "port = "+port+"\n", 1) }
+	onPort := func(jail, port string) string {
+		return strings.Replace(jail, "port = ssh\n", "# Ports of sshd, found by sshtun-user: "+port+"\nport = "+port+"\n", 1)
+	}
 	withAction := wantJail + "# The default ban action needs a firewall tool that is not available here\nbanaction = nftables-multiport\n"
 	tests := []struct {
 		name            string
@@ -109,8 +111,12 @@ func TestSetup(t *testing.T) {
 		{name: "fresh, other port", fresh: true, listen: "[::]:2222", client: nft, want: onPort(wantJail, "2222")},
 		{name: "port 22", jail: wantJail, active: true, listen: "0.0.0.0:22", client: nft, want: wantJail, noCalls: []string{"client"}},
 		{name: "ports unknown", jail: wantJail, active: true, client: nft, want: wantJail, noCalls: []string{"client"}},
-		{name: "other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222"), calls: []string{"client reload", "client restart sshtunnel"}, noCalls: []string{"systemctl restart"}},
+		{name: "other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222"), calls: []string{"client stop sshtunnel", "client reload"}, noCalls: []string{"systemctl restart"}},
 		{name: "other port, edited", jail: wantJail + "# mine\n", active: true, listen: "0.0.0.0:2222", client: nft, want: wantJail + "# mine\n", noCalls: []string{"client"}},
+		{name: "admin's port", jail: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), active: true, listen: "0.0.0.0:22", client: nft, want: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), noCalls: []string{"client"}},
+		{name: "ports changed again", jail: onPort(wantJail, "2222"), active: true, listen: "0.0.0.0:2200", client: nft, want: onPort(wantJail, "2200")},
+		{name: "back to port 22", jail: onPort(wantJail, "2222"), active: true, listen: "0.0.0.0:22", client: nft, want: wantJail},
+		{name: "other port, stopped", jail: wantJail, enabled: true, listen: "0.0.0.0:2222", client: nft, want: wantJail, noCalls: []string{"client", "systemctl restart"}},
 		{name: "other port, off", jail: wantJail, listen: "0.0.0.0:2222", client: nft, want: wantJail, noCalls: []string{"client", "systemctl restart"}},
 		{name: "other port, reload fails", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) exit 1;; ", want: wantJail, wantErr: true},
 		{name: "broken, other port", jail: brokenJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222")},
