@@ -62,7 +62,7 @@ bantime.maxtime = 1w
 `
 
 func TestJailText(t *testing.T) {
-	if got := jail(false, ""); got != wantJail {
+	if got := jail(defaultPort, false, ""); got != wantJail {
 		t.Errorf("got:\n%s", got)
 	}
 	// The exact text of v0.1.0 to v0.3.7; Repair must recognise it.
@@ -78,12 +78,16 @@ func TestSetup(t *testing.T) {
 		return "-d) echo \"['set', 'sshtunnel', 'addaction', '" + name + "']\";; "
 	}
 	nft := action("nftables-multiport")
+	onPort := func(jail, port string) string {
+		return strings.Replace(jail, "port = ssh\n", "# Ports of sshd, found by sshtun-user: "+port+"\nport = "+port+"\n", 1)
+	}
 	withAction := wantJail + "# The default ban action needs a firewall tool that is not available here\nbanaction = nftables-multiport\n"
 	tests := []struct {
 		name            string
 		fresh           bool   // SetupWithFeedback instead of Repair
 		jail            string // "" for no file
 		active, enabled bool
+		listen          string // sshd's listen address; "" if sshd -T fails
 		client          string // what fail2ban-client does, by $1; $jail is the file
 		want            string // the file afterwards; "" for no file
 		wantErr         bool
@@ -94,7 +98,7 @@ func TestSetup(t *testing.T) {
 		{name: "interrupted", jail: unfinished + "x", active: true, client: nft, want: wantJail},
 		{name: "off", jail: brokenJail, want: brokenJail, noCalls: []string{"systemctl restart", "client"}},
 		{name: "edited", jail: brokenJail + "# mine\n", active: true, want: brokenJail + "# mine\n", noCalls: []string{"client"}},
-		{name: "journal needed", jail: brokenJail, active: true, client: nft + "-t) grep -q '^sshd_backend = systemd' $jail;; ", want: jail(true, "")},
+		{name: "journal needed", jail: brokenJail, active: true, client: nft + "-t) grep -q '^sshd_backend = systemd' $jail;; ", want: jail(defaultPort, true, "")},
 		{name: "tool missing", jail: brokenJail, active: true, client: "-d) if grep -q '^banaction = nft' $jail; then echo \"['set', 'sshtunnel', 'addaction', 'nftables-multiport']\"; else echo \"['set', 'sshtunnel', 'addaction', 'iptables-multiport']\"; fi;; ", want: withAction},
 		{name: "action overridden", jail: brokenJail, active: true, client: action("iptables-multiport"), want: brokenJail, wantErr: true},
 		{name: "bad config", jail: brokenJail, active: true, client: nft + "-t) exit 1;; ", want: brokenJail, wantErr: true, noCalls: []string{"client reload", "systemctl restart"}},
@@ -104,6 +108,18 @@ func TestSetup(t *testing.T) {
 		{name: "interrupted, down, fails", jail: unfinished + "x", enabled: true, client: nft + "status) exit 1;; ", want: brokenJail, wantErr: true, calls: []string{"restored"}},
 		{name: "never active", jail: brokenJail, active: true, client: nft + "status) exit 1;; ", want: brokenJail, wantErr: true},
 		{name: "fresh", fresh: true, client: nft, want: wantJail, calls: []string{"systemctl restart", "systemctl enable"}},
+		{name: "fresh, other port", fresh: true, listen: "[::]:2222", client: nft, want: onPort(wantJail, "2222")},
+		{name: "port 22", jail: wantJail, active: true, listen: "0.0.0.0:22", client: nft, want: wantJail, noCalls: []string{"client"}},
+		{name: "ports unknown", jail: wantJail, active: true, client: nft, want: wantJail, noCalls: []string{"client"}},
+		{name: "other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222"), calls: []string{"client stop sshtunnel", "client reload"}, noCalls: []string{"systemctl restart"}},
+		{name: "other port, edited", jail: wantJail + "# mine\n", active: true, listen: "0.0.0.0:2222", client: nft, want: wantJail + "# mine\n", noCalls: []string{"client"}},
+		{name: "admin's port", jail: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), active: true, listen: "0.0.0.0:22", client: nft, want: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), noCalls: []string{"client"}},
+		{name: "ports changed again", jail: onPort(wantJail, "2222"), active: true, listen: "0.0.0.0:2200", client: nft, want: onPort(wantJail, "2200")},
+		{name: "back to port 22", jail: onPort(wantJail, "2222"), active: true, listen: "0.0.0.0:22", client: nft, want: wantJail},
+		{name: "other port, stopped", jail: wantJail, enabled: true, listen: "0.0.0.0:2222", client: nft, want: wantJail, noCalls: []string{"client", "systemctl restart"}},
+		{name: "other port, off", jail: wantJail, listen: "0.0.0.0:2222", client: nft, want: wantJail, noCalls: []string{"client", "systemctl restart"}},
+		{name: "other port, reload fails", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) exit 1;; ", want: wantJail, wantErr: true},
+		{name: "broken, other port", jail: brokenJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222")},
 		{name: "fresh fails", fresh: true, client: nft + "status) exit 1;; ", wantErr: true, noCalls: []string{"systemctl enable"}},
 	}
 	grep, err := exec.LookPath("grep")
@@ -126,6 +142,11 @@ func TestSetup(t *testing.T) {
 			script("systemctl", fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; restart) if grep -qs '= auto' $jail; then echo restored >> $log; fi;; esac\n", tt.active, tt.enabled))
 			script("fail2ban-client", "case $1 in "+tt.client+"esac\n")
 			script("nft", "")
+			if tt.listen == "" {
+				script("sshd", "exit 1\n")
+			} else {
+				script("sshd", "echo port 22; echo listenaddress "+tt.listen+"\n")
+			}
 			if err := os.Symlink(grep, filepath.Join(dir, "grep")); err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +201,7 @@ func TestRemove(t *testing.T) {
 		{name: "not running", jail: wantJail, removed: true},
 		{name: "someone else's", jail: "[sshtunnel]\n", active: true, want: "[sshtunnel]\n"},
 		{name: "none", active: true},
-		{name: "default still needed", jail: jail(true, ""), active: true, client: "-t) grep -qs '^sshd_backend' $jail;; ", want: "# Generated by sshtun-user\n" + journalDefault, removed: true, reloaded: true},
+		{name: "default still needed", jail: jail(defaultPort, true, ""), active: true, client: "-t) grep -qs '^sshd_backend' $jail;; ", want: "# Generated by sshtun-user\n" + journalDefault, removed: true, reloaded: true},
 		{name: "bad config elsewhere", jail: wantJail, active: true, client: "-t) exit 1;; ", removed: true, wantErr: true},
 	}
 	grep, err := exec.LookPath("grep")
@@ -221,5 +242,19 @@ func TestRemove(t *testing.T) {
 				t.Errorf("calls:\n%s", logged)
 			}
 		})
+	}
+}
+
+func TestPortSetting(t *testing.T) {
+	for want, listen := range map[string][]string{
+		"ssh":     {"0.0.0.0:22", "[::]:22"},
+		"2222":    sshdListen("port 22\naddressfamily any\nlistenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\n"),
+		"22,2222": {"0.0.0.0:2222", "10.0.0.1:22", "[fe80::1%eth0]:22"},
+		"2200":    sshdListen("listenaddress 0.0.0.0:2200 rdomain blue"),
+		"":        {"", "/run/sshd.sock", "vsock::22x"},
+	} {
+		if got := portSetting(listen); got != want {
+			t.Errorf("%q: got %q, want %q", listen, got, want)
+		}
 	}
 }
