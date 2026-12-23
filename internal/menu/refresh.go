@@ -45,7 +45,7 @@ func EnsureCurrent(explicit bool) error {
 		fmt.Printf("User '%s' was in both tunnel groups; now %s authentication only\n", u.Username, u.AuthMode)
 	}
 	errs = append(errs, err)
-	jailRepaired, err := fail2ban.Repair()
+	jailReported, err := fail2ban.Repair()
 	if err != nil && !explicit {
 		tui.PrintWarning("fail2ban: " + err.Error())
 	} else {
@@ -54,7 +54,7 @@ func EnsureCurrent(explicit bool) error {
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	if explicit && !changed && len(repaired) == 0 && !jailRepaired {
+	if explicit && !changed && len(repaired) == 0 && !jailReported {
 		fmt.Println("Already up to date")
 	}
 	return nil

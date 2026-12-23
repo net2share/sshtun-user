@@ -21,7 +21,7 @@ var configureCmd = &cobra.Command{
 
 func init() {
 	configureCmd.Flags().BoolVar(&configureNoFail2ban, "no-fail2ban", false, "Skip fail2ban installation")
-	configureCmd.Flags().BoolVar(&configureRefresh, "refresh", false, "Bring a configured server up to this version (key-auth sshd drop-in and users); do nothing if not configured")
+	configureCmd.Flags().BoolVar(&configureRefresh, "refresh", false, "Bring a configured server up to this version (key-auth sshd drop-in, users and fail2ban jail); do nothing if not configured")
 	configureCmd.MarkFlagsMutuallyExclusive("refresh", "no-fail2ban")
 }
 

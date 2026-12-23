@@ -2,10 +2,12 @@
 package fail2ban
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +18,12 @@ import (
 
 // JailConfigPath is the path to the fail2ban jail configuration.
 const JailConfigPath = "/etc/fail2ban/jail.d/sshtunnel.conf"
+
+// Changed by tests.
+var (
+	jailPath  = JailConfigPath
+	checkWait = 500 * time.Millisecond
+)
 
 // brokenJail is the jail that sshtun-user wrote up to v0.3.7. fail2ban has no
 // 'auto' action, so it never became active, and on some systems it kept
@@ -44,11 +52,10 @@ bantime.maxtime = 1w
 banaction = auto
 `
 
-// journalDefault makes the jails that read sshd's log read the journal. The
-// default on some systems is a log file even where there is none, which keeps
-// fail2ban from starting (Debian 12, Ubuntu 22.04). It is set for every jail,
-// as the distribution's own sshd jail fails the same way.
-const journalDefault = `# There is no sshd log file here: read the journal
+// journalDefault makes the distribution's own sshd jail read the journal.
+// Where sshd has no log file, that jail otherwise keeps fail2ban from
+// starting (Debian 12, Ubuntu 22.04).
+const journalDefault = `# There is no sshd log file here: the distribution's sshd jail needs this
 [DEFAULT]
 sshd_backend = systemd
 
@@ -58,14 +65,15 @@ const jailBody = `[sshtunnel]
 enabled = true
 port = ssh
 filter = sshd
-backend = %(sshd_backend)s
+# The journal has sshd's messages also where a log file is no longer written
+backend = systemd
 # Ban for 1 hour after 5 failures within 10 minutes
 maxretry = 5
 findtime = 10m
 bantime = 1h
 # Progressive ban: repeat offenders get longer bans
 bantime.increment = true
-bantime.factor = 2
+bantime.factor = 1
 bantime.maxtime = 1w
 `
 
@@ -127,7 +135,11 @@ func toolAvailable(tool string) bool {
 	if _, err := exec.LookPath(tool); err != nil {
 		return false
 	}
-	return tool != "firewall-cmd" || exec.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
+	if tool != "firewall-cmd" {
+		return true
+	}
+	_, err := run("systemctl", "is-active", "--quiet", "firewalld")
+	return err == nil
 }
 
 // IsInstalled checks if fail2ban is installed.
@@ -157,49 +169,88 @@ func Install(osInfo *osdetect.OSInfo) error {
 	return nil
 }
 
-// Configure creates the fail2ban jail configuration for this system.
-func Configure() error {
-	// Create jail.d directory if it doesn't exist
-	if err := os.MkdirAll("/etc/fail2ban/jail.d", 0755); err != nil {
+// setup writes the jail for this system and activates it. If anything fails,
+// it puts back what was there, so a repair is tried again next time and
+// fail2ban's other jails are not left with a jail that cannot work.
+func setup() (err error) {
+	old, readErr := os.ReadFile(jailPath)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return fmt.Errorf("failed to read jail config: %w", readErr)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		var undoErr error
+		if readErr != nil {
+			undoErr = os.Remove(jailPath)
+		} else {
+			undoErr = os.WriteFile(jailPath, old, 0644)
+		}
+		if undoErr != nil && !errors.Is(undoErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("failed to restore jail config: %w", undoErr))
+		}
+	}()
+	if err := os.MkdirAll(filepath.Dir(jailPath), 0755); err != nil {
 		return fmt.Errorf("failed to create jail.d directory: %w", err)
 	}
+	if err := writeJail(); err != nil {
+		return err
+	}
+	return activate()
+}
 
+// writeJail writes the jail, with a ban action that works on this system.
+func writeJail() error {
 	hasLog := slices.ContainsFunc(sshdLogs, func(path string) bool {
 		_, err := os.Stat(path)
 		return err == nil
 	})
-	write := func(banaction string) error {
-		if err := os.WriteFile(JailConfigPath, []byte(jail(hasLog, banaction)), 0644); err != nil {
+	banaction := ""
+	for {
+		if err := os.WriteFile(jailPath, []byte(jail(hasLog, banaction)), 0644); err != nil {
 			return fmt.Errorf("failed to write jail config: %w", err)
 		}
-		return nil
+		dump, err := run("fail2ban-client", "-d")
+		if err != nil {
+			return configError(dump)
+		}
+		replacement, err := pickBanaction(dump, toolAvailable)
+		if err != nil || replacement == "" {
+			return err
+		}
+		if banaction != "" {
+			return fmt.Errorf("fail2ban cannot ban: its configuration sets an action whose firewall tool is not available (see 'action' in /etc/fail2ban/jail.local)")
+		}
+		banaction = replacement
 	}
-	if err := write(""); err != nil {
-		return err
-	}
-	dump, err := exec.Command("fail2ban-client", "-d").Output()
-	if err != nil {
-		return configError()
-	}
-	banaction, err := pickBanaction(string(dump), toolAvailable)
-	if err != nil || banaction == "" {
-		return err
-	}
-	return write(banaction)
 }
 
-// configError says what fail2ban finds wrong with its configuration.
-func configError() error {
-	out, _ := exec.Command("fail2ban-client", "-t").CombinedOutput()
-	return fmt.Errorf("fail2ban refuses its configuration (check with 'fail2ban-client -t'):\n%s", strings.TrimSpace(string(out)))
+func configError(output string) error {
+	return fmt.Errorf("fail2ban refuses its configuration (check with 'fail2ban-client -t'):\n%s", output)
 }
 
-// Repair replaces the broken jail that sshtun-user wrote up to v0.3.7, and
-// reports whether it did. A jail that was edited, or that does not exist, is
-// left alone, as is one where fail2ban is not installed. Where fail2ban
-// was turned off, the jail is replaced but fail2ban is not started.
+// run runs a command with a time limit and returns its output.
+func run(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func unitIs(state string) bool {
+	_, err := run("systemctl", "is-"+state, "--quiet", "fail2ban")
+	return err == nil
+}
+
+// Repair replaces the broken jail that sshtun-user wrote up to v0.3.7. It
+// returns whether it found one and said what became of it. A jail that was edited, or that does not exist, is
+// left alone, as is one where fail2ban is not installed. fail2ban is not
+// started where it is neither running nor enabled at boot.
 func Repair() (bool, error) {
-	content, err := os.ReadFile(JailConfigPath)
+	content, err := os.ReadFile(jailPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -209,99 +260,72 @@ func Repair() (bool, error) {
 	if string(content) != brokenJail || !IsInstalled() {
 		return false, nil
 	}
-	if err := Configure(); err != nil {
-		return true, err
-	}
-	fmt.Println("Replaced the fail2ban jail 'sshtunnel', which never worked")
-	// The old jail made fail2ban fail, so failed does not mean turned off.
-	unit := func(verb string) bool {
-		return exec.Command("systemctl", verb, "--quiet", "fail2ban").Run() == nil
-	}
-	if !unit("is-enabled") && !unit("is-active") && !unit("is-failed") {
-		fmt.Println("fail2ban is turned off, so nothing is banned; to turn it on: systemctl enable --now fail2ban")
+	if !unitIs("active") && !unitIs("enabled") {
+		fmt.Println("The fail2ban jail 'sshtunnel' never worked, and fail2ban is turned off. To repair and use it: systemctl enable fail2ban && sshtun-user configure --refresh")
 		return true, nil
 	}
-	if err := activate(); err != nil {
-		return true, err
+	if err := setup(); err != nil {
+		return false, fmt.Errorf("could not repair the fail2ban jail 'sshtunnel': %w", err)
 	}
-	fmt.Println("IPs are now banned after 5 failed SSH logins in 10 minutes")
+	fmt.Println("Replaced the fail2ban jail 'sshtunnel', which never worked: IPs are now banned after 5 failed SSH logins in 10 minutes")
 	return true, nil
 }
 
-// activate enables fail2ban, loads the jail and checks that it is active.
-// fail2ban starts in the background, so starting it succeeds even if it then
-// exits.
+// activate loads the jail and checks that it is active. The configuration
+// is tested first, as a restart with a bad one stops every jail. fail2ban
+// starts in the background, so starting it succeeds even if it then exits.
 func activate() error {
-	if out, err := exec.Command("systemctl", "enable", "fail2ban").CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to enable fail2ban: %s", strings.TrimSpace(string(out)))
+	if out, err := run("fail2ban-client", "-t"); err != nil {
+		return configError(out)
 	}
-	if err := Reload(); err != nil {
+	if err := reload(); err != nil {
 		return err
 	}
 	for range 20 {
-		if IsJailActive() {
+		if isJailActive() {
 			return nil
 		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	if exec.Command("fail2ban-client", "-t").Run() != nil {
-		return configError()
+		time.Sleep(checkWait)
 	}
 	return fmt.Errorf("the fail2ban jail 'sshtunnel' is not active (see 'journalctl -u fail2ban' and /var/log/fail2ban.log)")
 }
 
-// Reload reloads the fail2ban configuration.
-func Reload() error {
-	// Check if fail2ban is running
-	if err := exec.Command("systemctl", "is-active", "--quiet", "fail2ban").Run(); err != nil {
-		// Not running, start it, also after failed starts
-		fmt.Println("Starting fail2ban...")
-		_ = exec.Command("systemctl", "reset-failed", "fail2ban").Run()
-		if err := exec.Command("systemctl", "start", "fail2ban").Run(); err != nil {
-			return fmt.Errorf("failed to start fail2ban: %w", err)
+// reload loads fail2ban's configuration, starting fail2ban if it is down.
+func reload() error {
+	if unitIs("active") {
+		if _, err := run("fail2ban-client", "reload"); err == nil {
+			return nil
 		}
-		return nil
+		// Reload can fail if fail2ban only just started.
 	}
-
-	// Running, reload using fail2ban-client
-	fmt.Println("Reloading fail2ban...")
-	if err := exec.Command("fail2ban-client", "reload").Run(); err != nil {
-		// fail2ban-client reload can fail if service just started or jail config
-		// was written after service start. Restart picks up all configs reliably.
-		fmt.Println("Reload failed, restarting fail2ban...")
-		if err := exec.Command("systemctl", "restart", "fail2ban").Run(); err != nil {
-			return fmt.Errorf("failed to restart fail2ban: %w", err)
-		}
+	_, _ = run("systemctl", "reset-failed", "fail2ban")
+	if out, err := run("systemctl", "restart", "fail2ban"); err != nil {
+		return fmt.Errorf("failed to start fail2ban: %s", out)
 	}
 	return nil
 }
 
-// IsJailActive checks if the sshtunnel jail is active.
-func IsJailActive() bool {
-	err := exec.Command("fail2ban-client", "status", "sshtunnel").Run()
+func isJailActive() bool {
+	_, err := run("fail2ban-client", "status", "sshtunnel")
 	return err == nil
 }
 
-// SetupWithFeedback installs, configures, and reloads fail2ban with user feedback.
+// SetupWithFeedback installs fail2ban if needed, enables it at boot and sets
+// up the jail, with user feedback.
 func SetupWithFeedback(osInfo *osdetect.OSInfo) error {
-	// Install if needed
 	if err := Install(osInfo); err != nil {
 		fmt.Printf("Warning: Could not install fail2ban: %v\n", err)
 		return nil
 	}
-
-	// Configure
-	if err := Configure(); err != nil {
+	fmt.Println("Setting up the fail2ban jail...")
+	if err := setup(); err != nil {
 		return err
 	}
-
-	// Reload, and check that the jail is active
-	if err := activate(); err != nil {
-		return err
+	if out, err := run("systemctl", "enable", "fail2ban"); err != nil {
+		return fmt.Errorf("the jail is active, but fail2ban will not start at boot: %s", out)
 	}
 	fmt.Println("fail2ban jail 'sshtunnel' is active")
 	fmt.Println("  - Ban after: 5 failed attempts in 10 minutes")
 	fmt.Println("  - Ban duration: 1 hour (doubles for repeat offenders, max 1 week)")
-
 	return nil
 }
