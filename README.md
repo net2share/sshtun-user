@@ -161,7 +161,7 @@ Tunnel users are detected by their membership in these groups.
 - Reads the systemd journal, and uses nftables or iptables, whichever is installed, if the default ban action's tool is missing
 - Setup fails with a warning if the jail does not become active
 
-The jail covers SSH on port 22. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
+The jail covers the ports sshd listens on when it is set up. After changing sshd's port, run `sshtun-user configure --refresh`; it leaves an edited jail alone. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
 
 Up to v0.3.7 the generated jail never worked. `sshtun-user configure --refresh`, the menu, and creating or updating a user replace it if it was not edited. If fail2ban is neither running nor enabled at boot, it stays off, and they say how to turn it on.
 
