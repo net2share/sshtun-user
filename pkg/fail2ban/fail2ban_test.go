@@ -4,29 +4,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestJail(t *testing.T) {
-	for _, hasLog := range []bool{true, false} {
-		for _, action := range []string{"", "nftables-multiport"} {
-			got := jail(hasLog, action)
-			if strings.Contains(got, "= auto") || got == brokenJail {
-				t.Errorf("jail(%v, %q) uses 'auto'", hasLog, action)
-			}
-			if strings.Contains(got, "\nsshd_backend = systemd\n") == hasLog {
-				t.Errorf("jail(%v, %q): wrong backend:\n%s", hasLog, action, got)
-			}
-			if strings.Contains(got, "\nbanaction = ") != (action != "") {
-				t.Errorf("jail(%v, %q): wrong banaction:\n%s", hasLog, action, got)
-			}
-		}
-	}
-}
 
 func TestPickBanaction(t *testing.T) {
 	line := func(action string) string {
@@ -78,7 +62,7 @@ bantime.maxtime = 1w
 `
 
 func TestJailText(t *testing.T) {
-	if got := jail(true, ""); got != wantJail {
+	if got := jail(false, ""); got != wantJail {
 		t.Errorf("got:\n%s", got)
 	}
 	// The exact text of v0.1.0 to v0.3.7; Repair must recognise it.
@@ -87,54 +71,94 @@ func TestJailText(t *testing.T) {
 	}
 }
 
-// TestRepair runs Repair with fake systemctl and fail2ban-client commands,
-// which log their arguments.
-func TestRepair(t *testing.T) {
-	const dumpNft = "echo \"['set', 'sshtunnel', 'addaction', 'nftables-multiport']\""
+// TestSetup runs Repair and SetupWithFeedback with fake systemctl and
+// fail2ban-client commands, which log their arguments.
+func TestSetup(t *testing.T) {
+	action := func(name string) string {
+		return "-d) echo \"['set', 'sshtunnel', 'addaction', '" + name + "']\";; "
+	}
+	nft := action("nftables-multiport")
+	withAction := wantJail + "# The default ban action needs a firewall tool that is not available here\nbanaction = nftables-multiport\n"
 	tests := []struct {
-		name, jail       string
-		active, enabled  bool
-		client           string // what fail2ban-client does, by $1
-		reported, wantErr bool
-		replaced         bool
-		restarted        bool
+		name            string
+		fresh           bool   // SetupWithFeedback instead of Repair
+		jail            string // "" for no file
+		active, enabled bool
+		client          string // what fail2ban-client does, by $1; $jail is the file
+		want            string // the file afterwards; "" for no file
+		wantErr         bool
+		calls, noCalls  []string
 	}{
-		{name: "running", jail: brokenJail, active: true, client: "-d) " + dumpNft + ";;", reported: true, replaced: true},
-		{name: "crashed", jail: brokenJail, enabled: true, client: "-d) " + dumpNft + ";;", reported: true, replaced: true, restarted: true},
-		{name: "turned off", jail: brokenJail, reported: true},
-		{name: "edited", jail: brokenJail + "# mine\n", active: true},
-		{name: "bad config elsewhere", jail: brokenJail, active: true, client: "-d) " + dumpNft + ";; -t) exit 1;; reload) exit 1;;", wantErr: true},
-		{name: "never active", jail: brokenJail, active: true, client: "-d) " + dumpNft + ";; status) exit 1;;", wantErr: true},
-		{name: "action overridden", jail: brokenJail, active: true, client: "-d) echo \"['set', 'sshtunnel', 'addaction', 'iptables-multiport']\";;", wantErr: true},
+		{name: "running", jail: brokenJail, active: true, client: nft, want: wantJail, calls: []string{"client reload"}, noCalls: []string{"systemctl restart", "systemctl enable"}},
+		{name: "crashed", jail: brokenJail, enabled: true, client: nft, want: wantJail, calls: []string{"systemctl reset-failed", "systemctl restart"}},
+		{name: "interrupted", jail: unfinished + "x", active: true, client: nft, want: wantJail},
+		{name: "off", jail: brokenJail, want: brokenJail, noCalls: []string{"systemctl restart", "client"}},
+		{name: "edited", jail: brokenJail + "# mine\n", active: true, want: brokenJail + "# mine\n", noCalls: []string{"client"}},
+		{name: "journal needed", jail: brokenJail, active: true, client: nft + "-t) grep -q '^sshd_backend = systemd' $jail;; ", want: jail(true, "")},
+		{name: "tool missing", jail: brokenJail, active: true, client: "-d) if grep -q '^banaction = nft' $jail; then echo \"['set', 'sshtunnel', 'addaction', 'nftables-multiport']\"; else echo \"['set', 'sshtunnel', 'addaction', 'iptables-multiport']\"; fi;; ", want: withAction},
+		{name: "action overridden", jail: brokenJail, active: true, client: action("iptables-multiport"), want: brokenJail, wantErr: true},
+		{name: "bad config", jail: brokenJail, active: true, client: nft + "-t) exit 1;; ", want: brokenJail, wantErr: true, noCalls: []string{"client reload", "systemctl restart"}},
+		{name: "dump fails", jail: brokenJail, active: true, client: "-d) exit 1;; ", want: brokenJail, wantErr: true, noCalls: []string{"client reload"}},
+		{name: "reload fails", jail: brokenJail, active: true, client: nft + "reload) grep -q '= auto' $jail && echo restored >> $log;; ", want: brokenJail, wantErr: true, calls: []string{"restored"}, noCalls: []string{"systemctl restart"}},
+		{name: "never active", jail: brokenJail, active: true, client: nft + "status) exit 1;; ", want: brokenJail, wantErr: true},
+		{name: "fresh", fresh: true, client: nft, want: wantJail, calls: []string{"systemctl restart", "systemctl enable"}},
+		{name: "fresh fails", fresh: true, client: nft + "status) exit 1;; ", wantErr: true, noCalls: []string{"systemctl enable"}},
+	}
+	grep, err := exec.LookPath("grep")
+	if err != nil {
+		t.Skip("no grep")
 	}
 	defer func(path string, wait time.Duration) { jailPath, checkWait = path, wait }(jailPath, checkWait)
 	checkWait = 0
 	for _, tt := range tests {
-		dir := t.TempDir()
-		log := filepath.Join(dir, "log")
-		script := func(name, body string) {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho \""+name+" $*\" >> "+log+"\n"+body), 0755); err != nil {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "log")
+			jailPath = filepath.Join(dir, "jail.d", "sshtunnel.conf")
+			script := func(name, body string) {
+				text := "#!/bin/sh\nlog=" + log + " jail=" + jailPath + "\necho \"" + name + " $*\" >> $log\n" + body
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script("systemctl", fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; esac\n", tt.active, tt.enabled))
+			script("fail2ban-client", "case $1 in "+tt.client+"esac\n")
+			script("nft", "")
+			if err := os.Symlink(grep, filepath.Join(dir, "grep")); err != nil {
 				t.Fatal(err)
 			}
-		}
-		script("systemctl", fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; esac\n", tt.active, tt.enabled))
-		script("fail2ban-client", "case $1 in "+tt.client+" esac\n")
-		script("nft", "")
-		t.Setenv("PATH", dir)
-		jailPath = filepath.Join(dir, "sshtunnel.conf")
-		if err := os.WriteFile(jailPath, []byte(tt.jail), 0644); err != nil {
-			t.Fatal(err)
-		}
-		reported, err := Repair()
-		if reported != tt.reported || (err != nil) != tt.wantErr {
-			t.Errorf("%s: got %v, %v", tt.name, reported, err)
-		}
-		if got, _ := os.ReadFile(jailPath); (string(got) != tt.jail) != tt.replaced {
-			t.Errorf("%s: jail replaced = %v, want %v", tt.name, !tt.replaced, tt.replaced)
-		}
-		calls, _ := os.ReadFile(log)
-		if got := strings.Contains(string(calls), "systemctl restart"); got != tt.restarted {
-			t.Errorf("%s: restarted = %v, want %v:\n%s", tt.name, got, tt.restarted, calls)
-		}
+			t.Setenv("PATH", dir)
+			if tt.jail != "" {
+				if err := os.Mkdir(filepath.Dir(jailPath), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(jailPath, []byte(tt.jail), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var err error
+			if tt.fresh {
+				err = SetupWithFeedback(nil)
+			} else {
+				_, err = Repair()
+			}
+			if (err != nil) != tt.wantErr {
+				t.Errorf("error %v, want error %v", err, tt.wantErr)
+			}
+			if got, _ := os.ReadFile(jailPath); string(got) != tt.want {
+				t.Errorf("jail afterwards:\n%s", got)
+			}
+			logged, _ := os.ReadFile(log)
+			for _, c := range tt.calls {
+				if !strings.Contains(string(logged), c) {
+					t.Errorf("%q not called:\n%s", c, logged)
+				}
+			}
+			for _, c := range tt.noCalls {
+				if strings.Contains(string(logged), c) {
+					t.Errorf("%q called:\n%s", c, logged)
+				}
+			}
+		})
 	}
 }
