@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.9](https://github.com/net2share/sshtun-user/compare/v0.3.8...v0.3.9) (2026-12-23)
+
+
+### Bug Fixes
+
+* check user names, passwords and keys, and undo a failed configure ([#26](https://github.com/net2share/sshtun-user/issues/26)) ([1df6427](https://github.com/net2share/sshtun-user/commit/1df6427c580accf4ff04f846fb6359382ff9dbe7))
+
 ## [0.3.8](https://github.com/net2share/sshtun-user/compare/v0.3.7...v0.3.8) (2026-12-23)
 
 
