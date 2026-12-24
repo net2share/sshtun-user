@@ -47,11 +47,7 @@ func EnsureCurrent(explicit bool) error {
 		switch {
 		case exempted:
 			changed = true
-			if err := sshdconfig.ReloadExempted(); err != nil {
-				errs = append(errs, err)
-			} else {
-				fmt.Printf("Added %s: failed logins of one tunnel user no longer lock out the others\n", sshdconfig.PenaltyConfig)
-			}
+			fmt.Printf("Added %s: failed logins of one tunnel user no longer lock out the others\n", sshdconfig.PenaltyConfig)
 		case changed || explicit:
 			errs = append(errs, sshdconfig.Reload())
 		}

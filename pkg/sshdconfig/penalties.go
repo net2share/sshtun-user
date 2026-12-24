@@ -3,6 +3,7 @@ package sshdconfig
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"regexp"
@@ -28,10 +29,10 @@ PerSourcePenaltyExemptList ` + loopback + `
 
 // ExemptLoopback exempts loopback from sshd's login penalties (OpenSSH 9.8
 // and newer), unless penalties are off, the admin exempts addresses already,
-// or the drop-in exists. It reports whether it wrote the drop-in, which the
-// caller must then load with ReloadExempted. note says why loopback is still
-// not exempt, if the admin should know. It does nothing on a server that is
-// not configured.
+// or the drop-in exists. added is whether it wrote the drop-in and sshd read
+// it, along with the rest of its config. note says why loopback is still not
+// exempt, if the admin should know. It does nothing on a server that is not
+// configured.
 func ExemptLoopback() (added bool, note string, err error) {
 	if !IsConfigured() {
 		return false, "", nil
@@ -44,7 +45,7 @@ func ExemptLoopback() (added bool, note string, err error) {
 		return false, "", err
 	}
 	if exempt != "none" {
-		if !strings.Contains(exempt, "127.") {
+		if !exemptsLoopback(exempt) {
 			note = "PerSourcePenaltyExemptList does not include 127.0.0.1, so failed logins of one user of a tunnel on this server can lock out the others; consider adding " + loopback
 		}
 		return false, note, nil
@@ -65,20 +66,41 @@ func ExemptLoopback() (added bool, note string, err error) {
 		}
 		return false, "sshd's config overrides or does not include " + PenaltyConfig + ", so failed logins of one user of a tunnel on this server can lock out the others", nil
 	}
+	if err := loadExemption(); err != nil {
+		return false, "", errors.Join(err, os.Remove(PenaltyConfig))
+	}
 	return true, "", nil
 }
 
-// ReloadExempted reloads sshd with the drop-in ExemptLoopback wrote. If that
-// fails, it removes the drop-in and reloads sshd without it.
-func ReloadExempted() error {
-	err := Reload()
-	if err == nil {
+// loadExemption has sshd read the drop-in. It only ever reloads a running
+// sshd: a restart, which Reload falls back to, would stop it, and if the
+// service refuses the drop-in, it would not start again.
+func loadExemption() error {
+	for _, svc := range sshServices {
+		if exec.Command("systemctl", "is-active", "--quiet", svc).Run() != nil {
+			continue
+		}
+		if err := exec.Command("systemctl", "reload", svc).Run(); err != nil {
+			return fmt.Errorf("failed to reload %s with %s, which was removed again: %w", svc, PenaltyConfig, err)
+		}
 		return nil
 	}
-	if rerr := os.Remove(PenaltyConfig); rerr != nil {
-		return errors.Join(err, rerr)
+	return Reload() // starts it
+}
+
+// exemptsLoopback reports whether a PerSourcePenaltyExemptList includes
+// 127.0.0.1.
+func exemptsLoopback(list string) bool {
+	local := netip.MustParseAddr("127.0.0.1")
+	for _, entry := range strings.Split(list, ",") {
+		if addr, err := netip.ParseAddr(entry); err == nil && addr == local {
+			return true
+		}
+		if prefix, err := netip.ParsePrefix(entry); err == nil && prefix.Contains(local) {
+			return true
+		}
 	}
-	return errors.Join(fmt.Errorf("removed %s again: %w", PenaltyConfig, err), Reload())
+	return false
 }
 
 // loginPenalties returns whether sshd penalizes addresses for failed logins,
@@ -124,8 +146,12 @@ func sshdPath() string {
 		if err != nil {
 			continue
 		}
-		if m := execPath.FindSubmatch(out); m != nil && strings.HasSuffix(string(m[1]), "/sshd") {
-			return string(m[1])
+		if m := execPath.FindSubmatch(out); m != nil {
+			// Not an init script, which may be called sshd too.
+			path := string(m[1])
+			if strings.HasSuffix(path, "/sshd") && !strings.HasPrefix(path, "/etc/") {
+				return path
+			}
 		}
 	}
 	return "sshd"

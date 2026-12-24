@@ -192,13 +192,10 @@ func Configure() (err error) {
 		fmt.Printf("Warning: %s\n", note)
 	}
 
-	reload := Reload
-	if exempted {
-		reload = ReloadExempted
-	}
-	if rerr := reload(); rerr != nil {
-		exempted = false
-		fmt.Printf("Warning: failed to reload sshd: %v\n", rerr)
+	if !exempted {
+		if err := Reload(); err != nil {
+			fmt.Printf("Warning: failed to reload sshd: %v\n", err)
+		}
 	}
 
 	fmt.Println("sshd hardening applied:")
