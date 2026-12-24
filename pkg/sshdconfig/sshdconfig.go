@@ -184,14 +184,21 @@ func Configure() (err error) {
 		return err
 	}
 
-	exempted, err := ExemptLoopback()
-	if err != nil {
-		fmt.Printf("Warning: failed logins of one tunnel user may lock out the others: %v\n", err)
+	exempted, note, perr := ExemptLoopback()
+	if perr != nil {
+		note = perr.Error()
+	}
+	if note != "" {
+		fmt.Printf("Warning: %s\n", note)
 	}
 
-	// Reload sshd
-	if err := Reload(); err != nil {
-		fmt.Printf("Warning: failed to reload sshd: %v\n", err)
+	reload := Reload
+	if exempted {
+		reload = ReloadExempted
+	}
+	if rerr := reload(); rerr != nil {
+		exempted = false
+		fmt.Printf("Warning: failed to reload sshd: %v\n", rerr)
 	}
 
 	fmt.Println("sshd hardening applied:")
@@ -349,12 +356,15 @@ func Validate() error {
 
 // CheckConfig checks sshd's config with sshd -t.
 func CheckConfig() error {
-	output, err := exec.Command("sshd", "-t", "-f", MainConfig).CombinedOutput()
+	output, err := exec.Command(sshdPath(), "-t", "-f", MainConfig).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("invalid sshd config: %s", strings.TrimSpace(string(output)))
 	}
 	return nil
 }
+
+// sshServices are the names sshd's service may have.
+var sshServices = []string{"sshd", "ssh", "openssh-server"}
 
 // Reload reloads the sshd service.
 func Reload() error {
@@ -363,10 +373,7 @@ func Reload() error {
 	if err := CheckConfig(); err != nil {
 		return fmt.Errorf("sshd was not reloaded, so it keeps its previous config: %w", err)
 	}
-	// Try to find the correct service name
-	services := []string{"sshd", "ssh", "openssh-server"}
-
-	for _, svc := range services {
+	for _, svc := range sshServices {
 		// Check if service unit exists (is-enabled returns 0 for enabled, 1 for disabled, but both mean it exists)
 		err := exec.Command("systemctl", "cat", svc).Run()
 		if err != nil {

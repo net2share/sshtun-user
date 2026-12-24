@@ -135,7 +135,7 @@ For key-based auth, add `-i <private_key>`.
 - ForceCommand prevents shell access
 - Verbose logging for audit trails
 - Key users can log in with their key only: no password, no keyboard-interactive
-- On OpenSSH 9.8 and newer, logins from `127.0.0.1` and `::1` are exempt from login penalties (`99-tunnel-penalties.conf`)
+- On OpenSSH 9.8 and newer, logins from the server itself (`127.0.0.1`, `::1`) are exempt from login penalties (`99-tunnel-penalties.conf`)
 
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
 - **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password and base drop-ins are left as they are.
@@ -146,7 +146,7 @@ sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in ha
 
 #### Login penalties
 
-OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users of a tunnel on the same server (such as a DNS tunnel) all connect from `127.0.0.1`, so a few wrong passwords of one would lock out all of them. The exemption prevents that, but failed logins through such a tunnel are then not slowed down, so use strong passwords or keys. To undo it, empty `99-tunnel-penalties.conf` and reload sshd; a deleted file is created again.
+OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users of a tunnel on the same server (such as a DNS tunnel) all connect from `127.0.0.1`, so a few wrong passwords of one would lock out all of them. The exemption prevents that, but failed logins through such a tunnel are then not slowed down, so use strong passwords or keys. sshd uses only the first `PerSourcePenaltyExemptList` it reads, so add further addresses to the one in `99-tunnel-penalties.conf`. To undo the exemption, empty that file and reload sshd; a deleted file is created again.
 
 ### User Groups
 

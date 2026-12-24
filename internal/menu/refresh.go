@@ -28,27 +28,32 @@ func EnsureCurrent(explicit bool) error {
 		return nil
 	}
 	var errs []error
-	changed, err := sshdconfig.RefreshKeyConfig()
-	if err != nil {
-		errs = append(errs, err)
+	changed, keyErr := sshdconfig.RefreshKeyConfig()
+	if keyErr != nil {
+		errs = append(errs, keyErr)
 	} else {
 		if changed {
 			fmt.Printf("Updated %s\n", sshdconfig.KeyAuthConfig)
 		}
-		exempted, err := sshdconfig.ExemptLoopback()
-		if exempted {
-			fmt.Printf("Added %s: failed logins of one tunnel user no longer lock out the others\n", sshdconfig.PenaltyConfig)
-			changed = true
-		}
+		exempted, note, err := sshdconfig.ExemptLoopback()
 		if err != nil && !explicit {
 			tui.PrintWarning("sshd: " + err.Error())
 		} else {
 			errs = append(errs, err)
 		}
-	}
-	if err == nil && (changed || explicit) {
-		if err := sshdconfig.Reload(); err != nil {
-			errs = append(errs, err)
+		if note != "" && explicit {
+			tui.PrintWarning("sshd: " + note)
+		}
+		switch {
+		case exempted:
+			changed = true
+			if err := sshdconfig.ReloadExempted(); err != nil {
+				errs = append(errs, err)
+			} else {
+				fmt.Printf("Added %s: failed logins of one tunnel user no longer lock out the others\n", sshdconfig.PenaltyConfig)
+			}
+		case changed || explicit:
+			errs = append(errs, sshdconfig.Reload())
 		}
 	}
 	// Users' groups do not depend on sshd's config.
