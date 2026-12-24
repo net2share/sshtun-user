@@ -41,23 +41,45 @@ func TestExemptsLoopback(t *testing.T) {
 	}
 }
 
-// A failed reload must not lead to a restart, which would stop sshd.
-func TestLoadExemptionOnlyReloads(t *testing.T) {
+// fakeSystemctl puts a systemctl in PATH that runs script, and returns a
+// function that reads its calls.
+func fakeSystemctl(t *testing.T, script string) (calls func() string) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
-	script := "#!/bin/sh\necho \"$@\" >>" + log + "\n[ \"$1\" = is-active ]\n"
+	script = "#!/bin/sh\necho \"$@\" >>" + log + "\n" + script
 	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
+	return func() string {
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+}
+
+// A failed reload must not lead to a restart, which would stop sshd.
+func TestLoadExemptionKeepsSSHDRunning(t *testing.T) {
+	calls := fakeSystemctl(t, `[ "$1" = is-active ]`)
 	if err := loadExemption(); err == nil {
 		t.Error("the failed reload is not an error")
 	}
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
+	if c := calls(); !strings.Contains(c, "reload ssh\n") || strings.Contains(c, "start") || strings.Contains(c, "stop") {
+		t.Errorf("systemctl was called with:\n%s", c)
 	}
-	if got := strings.TrimSpace(string(calls)); got != "is-active --quiet sshd\nreload sshd" {
-		t.Errorf("systemctl was called with:\n%s", got)
+}
+
+func TestLoadExemptionStartsEndedSSHD(t *testing.T) {
+	calls := fakeSystemctl(t, `case "$1" in
+is-active) [ ! -e "$0.ended" ] ;;
+reload) : >"$0.ended"; exit 1 ;;
+esac`)
+	if err := loadExemption(); err != nil {
+		t.Error(err)
+	}
+	if c := calls(); !strings.Contains(c, "\nstart sshd\n") {
+		t.Errorf("systemctl was called with:\n%s", c)
 	}
 }

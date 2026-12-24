@@ -146,7 +146,7 @@ sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in ha
 
 #### Login penalties
 
-OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users of a tunnel on the same server (such as a DNS tunnel) all connect from `127.0.0.1`, so a few wrong passwords of one would lock out all of them. The exemption prevents that, but failed logins through such a tunnel are then not slowed down, so use strong passwords or keys. sshd uses only the first `PerSourcePenaltyExemptList` it reads, so add further addresses to the one in `99-tunnel-penalties.conf`. To undo the exemption, empty that file and reload sshd; a deleted file is created again.
+OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users of a tunnel on the same server (such as a DNS tunnel) all connect from `127.0.0.1`, so a few wrong passwords of one would lock out all of them. The exemption prevents that, but failed logins through such a tunnel are then not slowed down, so use strong passwords or keys. sshd uses only the first `PerSourcePenaltyExemptList` it reads, so add further addresses to the one in `99-tunnel-penalties.conf`. To undo the exemption, empty that file and reload sshd; a deleted file is created again. If sshd does not reload with the exemption, it is taken out again, and the file says how to retry.
 
 ### User Groups
 
