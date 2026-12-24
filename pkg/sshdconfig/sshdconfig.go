@@ -154,7 +154,7 @@ func EnsureIncludeDirective() error {
 // valid. If not, everything is put back as it was: sshd would not start again
 // with an invalid config.
 func Configure() (err error) {
-	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig)
+	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig, PenaltyConfig)
 	if err != nil {
 		return err
 	}
@@ -184,15 +184,27 @@ func Configure() (err error) {
 		return err
 	}
 
-	// Reload sshd
-	if err := Reload(); err != nil {
-		fmt.Printf("Warning: failed to reload sshd: %v\n", err)
+	exempted, note, perr := ExemptLoopback()
+	if perr != nil {
+		note = perr.Error()
+	}
+	if note != "" {
+		fmt.Printf("Warning: %s\n", note)
+	}
+
+	if !exempted {
+		if err := Reload(); err != nil {
+			fmt.Printf("Warning: failed to reload sshd: %v\n", err)
+		}
 	}
 
 	fmt.Println("sshd hardening applied:")
 	fmt.Printf("  - Base config: %s\n", BaseConfig)
 	fmt.Printf("  - Password auth: %s\n", PasswordAuthConfig)
 	fmt.Printf("  - Key auth: %s\n", KeyAuthConfig)
+	if exempted {
+		fmt.Printf("  - Login penalties: %s\n", PenaltyConfig)
+	}
 
 	return nil
 }
@@ -341,12 +353,15 @@ func Validate() error {
 
 // CheckConfig checks sshd's config with sshd -t.
 func CheckConfig() error {
-	output, err := exec.Command("sshd", "-t", "-f", MainConfig).CombinedOutput()
+	output, err := exec.Command(sshdPath(), "-t", "-f", MainConfig).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("invalid sshd config: %s", strings.TrimSpace(string(output)))
 	}
 	return nil
 }
+
+// sshServices are the names sshd's service may have.
+var sshServices = []string{"sshd", "ssh", "openssh-server"}
 
 // Reload reloads the sshd service.
 func Reload() error {
@@ -355,10 +370,7 @@ func Reload() error {
 	if err := CheckConfig(); err != nil {
 		return fmt.Errorf("sshd was not reloaded, so it keeps its previous config: %w", err)
 	}
-	// Try to find the correct service name
-	services := []string{"sshd", "ssh", "openssh-server"}
-
-	for _, svc := range services {
+	for _, svc := range sshServices {
 		// Check if service unit exists (is-enabled returns 0 for enabled, 1 for disabled, but both mean it exists)
 		err := exec.Command("systemctl", "cat", svc).Run()
 		if err != nil {
@@ -389,7 +401,7 @@ func Reload() error {
 
 // Remove removes all sshd configuration files created by this tool.
 func Remove() error {
-	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig}
+	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig, PenaltyConfig}
 	for _, f := range files {
 		os.Remove(f)
 	}

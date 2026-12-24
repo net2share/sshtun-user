@@ -135,12 +135,18 @@ For key-based auth, add `-i <private_key>`.
 - ForceCommand prevents shell access
 - Verbose logging for audit trails
 - Key users can log in with their key only: no password, no keyboard-interactive
+- On OpenSSH 9.8 and newer, logins from the server itself (`127.0.0.1`, `::1`) are exempt from login penalties (`99-tunnel-penalties.conf`)
 
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
-- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The other drop-ins are left as they are.
+- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password and base drop-ins are left as they are.
+- **Adds the exemption from login penalties** if it is missing and you have not turned penalties off or set `PerSourcePenaltyExemptList` yourself.
 - **Moves users** that older versions left in both groups to the group of their last mode switch.
 
 sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in has no `AuthorizedKeysFile` line and can't be refreshed, users can't be given key authentication until it is.
+
+#### Login penalties
+
+OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users of a tunnel on the same server (such as a DNS tunnel) all connect from `127.0.0.1`, so a few wrong passwords of one would lock out all of them. The exemption prevents that, but failed logins through such a tunnel are then not slowed down, so use strong passwords or keys. sshd uses only the first `PerSourcePenaltyExemptList` it reads, so add further addresses to the one in `99-tunnel-penalties.conf`. To undo the exemption, empty that file and reload sshd; a deleted file is created again. If sshd does not reload with the exemption, it is taken out again, and the file says how to retry.
 
 ### User Groups
 
