@@ -154,7 +154,7 @@ func EnsureIncludeDirective() error {
 // valid. If not, everything is put back as it was: sshd would not start again
 // with an invalid config.
 func Configure() (err error) {
-	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig)
+	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig, PenaltyConfig)
 	if err != nil {
 		return err
 	}
@@ -184,6 +184,11 @@ func Configure() (err error) {
 		return err
 	}
 
+	exempted, err := ExemptLoopback()
+	if err != nil {
+		fmt.Printf("Warning: failed logins of one tunnel user may lock out the others: %v\n", err)
+	}
+
 	// Reload sshd
 	if err := Reload(); err != nil {
 		fmt.Printf("Warning: failed to reload sshd: %v\n", err)
@@ -193,6 +198,9 @@ func Configure() (err error) {
 	fmt.Printf("  - Base config: %s\n", BaseConfig)
 	fmt.Printf("  - Password auth: %s\n", PasswordAuthConfig)
 	fmt.Printf("  - Key auth: %s\n", KeyAuthConfig)
+	if exempted {
+		fmt.Printf("  - Login penalties: %s\n", PenaltyConfig)
+	}
 
 	return nil
 }
@@ -389,7 +397,7 @@ func Reload() error {
 
 // Remove removes all sshd configuration files created by this tool.
 func Remove() error {
-	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig}
+	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig, PenaltyConfig}
 	for _, f := range files {
 		os.Remove(f)
 	}
