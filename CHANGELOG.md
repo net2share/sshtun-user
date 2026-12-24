@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.11](https://github.com/net2share/sshtun-user/compare/v0.3.10...v0.3.11) (2026-12-24)
+
+
+### Bug Fixes
+
+* **sshd:** keep failed logins of one tunnel user from locking out the others ([#32](https://github.com/net2share/sshtun-user/issues/32)) ([81314af](https://github.com/net2share/sshtun-user/commit/81314afa8814c3da243e6f5f65706a9a4957cb1a))
+
+
+### Documentation
+
+* add the MIT license ([#30](https://github.com/net2share/sshtun-user/issues/30)) ([ccd536b](https://github.com/net2share/sshtun-user/commit/ccd536ba3aaee187eff65c55d668d3cd33541e40))
+
 ## [0.3.10](https://github.com/net2share/sshtun-user/compare/v0.3.9...v0.3.10) (2026-12-23)
 
 
