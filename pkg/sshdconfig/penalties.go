@@ -13,7 +13,8 @@ import (
 )
 
 // PenaltyConfig is the drop-in that exempts loopback from login penalties.
-const PenaltyConfig = "/etc/ssh/sshd_config.d/99-tunnel-penalties.conf"
+// Only tests change it.
+var PenaltyConfig = "/etc/ssh/sshd_config.d/99-tunnel-penalties.conf"
 
 // loopback includes the form IPv4 loopback has on a dual-stack socket, such
 // as one systemd opens for sshd.
@@ -155,8 +156,18 @@ func exemptsLoopback(list string) bool {
 // loginPenalties returns whether sshd penalizes addresses for failed logins,
 // and the addresses it exempts ("none" if none).
 func loginPenalties() (on bool, exempt string, err error) {
-	// A Match block may need the details of a connection; any will do, since
-	// it cannot change the penalties.
+	config, err := effectiveConfig()
+	if err != nil {
+		return false, "", err
+	}
+	on, exempt = parsePenalties(config)
+	return on, exempt, nil
+}
+
+// effectiveConfig returns the output of 'sshd -T'.
+func effectiveConfig() (string, error) {
+	// A Match block may need the details of a connection; any will do for the
+	// settings read here, which it cannot change.
 	out, err := exec.Command(sshdPath(), "-T", "-f", MainConfig,
 		"-C", "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22").Output()
 	if err != nil {
@@ -164,10 +175,9 @@ func loginPenalties() (on bool, exempt string, err error) {
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
 		}
-		return false, "", fmt.Errorf("cannot read sshd's login penalties: %w", err)
+		return "", fmt.Errorf("cannot read sshd's config: %w", err)
 	}
-	on, exempt = parsePenalties(string(out))
-	return on, exempt, nil
+	return string(out), nil
 }
 
 // parsePenalties reads the output of 'sshd -T'.

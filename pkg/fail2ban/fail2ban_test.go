@@ -69,6 +69,8 @@ port = ssh
 # sshd logs nothing about logins of tunnel users; PAM does, once per connection
 filter = pam-generic[_ttys_re=ssh]
 journalmatch = SYSLOG_FACILITY=10
+# Users outside the tunnel groups count only in the sshtunnel jail
+ignorecommand = g=$(id -nG -- "<F-USER>") && ! echo "$g" | grep -qwE "sshtunnel-(password|key)"
 # The journal has sshd's messages also where a log file is no longer written
 backend = systemd
 # Ban for 1 hour after 5 failures within 10 minutes
@@ -113,6 +115,7 @@ func TestSetup(t *testing.T) {
 		jail            string // "" for no file
 		active, enabled bool
 		listen          string // sshd's listen address; "" if sshd -T fails
+		local           string // the admin's jail.local
 		client          string // what fail2ban-client does, by $1; $jail is the file
 		want            string // the file afterwards; "" for no file
 		wantErr         bool
@@ -136,7 +139,7 @@ func TestSetup(t *testing.T) {
 		{name: "fresh, other port", fresh: true, listen: "[::]:2222", client: nft, want: onPort(wantJail, "2222")},
 		{name: "port 22", jail: wantJail, active: true, listen: "0.0.0.0:22", client: nft, want: wantJail, noCalls: []string{"client"}},
 		{name: "ports unknown", jail: wantJail, active: true, client: nft, want: wantJail, noCalls: []string{"client"}},
-		{name: "other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222"), calls: []string{"client stop sshtunnel", "client reload"}, noCalls: []string{"systemctl restart"}},
+		{name: "other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222"), calls: []string{"client stop sshtunnel\n", "client stop sshtunnel-pam", "client reload"}, noCalls: []string{"systemctl restart"}},
 		{name: "other port, edited", jail: wantJail + "# mine\n", active: true, listen: "0.0.0.0:2222", client: nft, want: wantJail + "# mine\n", noCalls: []string{"client"}},
 		{name: "admin's port", jail: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), active: true, listen: "0.0.0.0:22", client: nft, want: strings.Replace(wantJail, "port = ssh", "port = 2222", 1), noCalls: []string{"client"}},
 		{name: "ports changed again", jail: onPort(wantJail, "2222"), active: true, listen: "0.0.0.0:2200", client: nft, want: onPort(wantJail, "2200")},
@@ -149,7 +152,14 @@ func TestSetup(t *testing.T) {
 		{name: "no PAM jail, off", jail: oldJail, client: nft, want: wantJail, noCalls: []string{"client reload", "systemctl restart"}},
 		{name: "no PAM jail, edited", jail: oldJail + "# mine\n", active: true, want: oldJail + "# mine\n", noCalls: []string{"client"}},
 		{name: "PAM jail does not start", jail: oldJail, active: true, client: nft + "status) [ $2 = sshtunnel ];; ", want: oldJail, wantErr: true, calls: []string{"client reload"}},
-		{name: "other port, reload fails", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) exit 1;; ", want: wantJail, wantErr: true},
+		{name: "PAM jail's tool missing", jail: oldJail, active: true, client: "-d) if grep -q '^banaction = nft' $jail; then echo \"['set', 'sshtunnel-pam', 'addaction', 'nftables-multiport']\"; else echo \"['set', 'sshtunnel-pam', 'addaction', 'iptables-multiport']\"; fi;; ", want: withAction},
+		{name: "other port, reload fails", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "reload) : > $log.reloaded;; status) [ ! -e $log.reloaded ];; ", want: wantJail, wantErr: true},
+		{name: "turned off", jail: oldJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) exit 1;; ", want: oldJail, noCalls: []string{"client reload", "client stop"}},
+		{name: "overridden", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\n\n[sshtunnel]\nmaxretry = 10\n", want: oldJail, noCalls: []string{"client"}},
+		{name: "overridden, other port", jail: oldJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) [ $2 = sshtunnel ];; ", local: "[sshtunnel]\n", want: onPort(oldJail, "2222"), calls: []string{"client reload"}},
+		{name: "overridden, broken", jail: brokenJail, active: true, client: nft, local: "[sshtunnel]\n", want: oldJail, calls: []string{"client reload"}},
+		{name: "overridden, fresh", fresh: true, client: nft, local: "[sshtunnel]\n", want: wantJail},
+		{name: "another jail's settings", jail: oldJail, active: true, client: nft, local: "[sshd]\n[sshtunnel-x]\n#[sshtunnel]\n", want: wantJail},
 		{name: "broken, other port", jail: brokenJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222")},
 		{name: "fresh fails", fresh: true, client: nft + "status) exit 1;; ", wantErr: true, noCalls: []string{"systemctl enable"}},
 	}
@@ -157,15 +167,15 @@ func TestSetup(t *testing.T) {
 	if err != nil {
 		t.Skip("no grep")
 	}
-	defer func(path string, wait time.Duration) { jailPath, checkWait = path, wait }(jailPath, checkWait)
-	checkWait = 0
+	defer func(path string, wait time.Duration) { JailConfigPath, CheckWait = path, wait }(JailConfigPath, CheckWait)
+	CheckWait = 0
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			log := filepath.Join(dir, "log")
-			jailPath = filepath.Join(dir, "jail.d", "sshtunnel.conf")
+			JailConfigPath = filepath.Join(dir, "jail.d", "sshtunnel.conf")
 			script := func(name, body string) {
-				text := "#!/bin/sh\nlog=" + log + " jail=" + jailPath + "\necho \"" + name + " $*\" >> $log\n" + body
+				text := "#!/bin/sh\nlog=" + log + " jail=" + JailConfigPath + "\necho \"" + name + " $*\" >> $log\n" + body
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0755); err != nil {
 					t.Fatal(err)
 				}
@@ -182,11 +192,16 @@ func TestSetup(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir)
-			if tt.jail != "" {
-				if err := os.Mkdir(filepath.Dir(jailPath), 0755); err != nil {
+			if tt.local != "" {
+				if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte(tt.local), 0644); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(jailPath, []byte(tt.jail), 0644); err != nil {
+			}
+			if tt.jail != "" {
+				if err := os.Mkdir(filepath.Dir(JailConfigPath), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(JailConfigPath, []byte(tt.jail), 0644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -199,7 +214,7 @@ func TestSetup(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("error %v, want error %v", err, tt.wantErr)
 			}
-			if got, _ := os.ReadFile(jailPath); string(got) != tt.want {
+			if got, _ := os.ReadFile(JailConfigPath); string(got) != tt.want {
 				t.Errorf("jail afterwards:\n%s", got)
 			}
 			logged, _ := os.ReadFile(log)
@@ -239,17 +254,17 @@ func TestRemove(t *testing.T) {
 	if err != nil {
 		t.Skip("no grep")
 	}
-	defer func(path string) { jailPath = path }(jailPath)
+	defer func(path string) { JailConfigPath = path }(JailConfigPath)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			jailPath = filepath.Join(dir, "sshtunnel.conf")
+			JailConfigPath = filepath.Join(dir, "sshtunnel.conf")
 			log := filepath.Join(dir, "log")
 			for name, body := range map[string]string{
 				"systemctl":       fmt.Sprintf("case $1 in is-active) %t;; esac\n", tt.active),
 				"fail2ban-client": "echo $* >> " + log + "\ncase $1 in " + tt.client + "esac\n",
 			} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\njail="+jailPath+"\n"+body), 0755); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\njail="+JailConfigPath+"\n"+body), 0755); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -258,7 +273,7 @@ func TestRemove(t *testing.T) {
 			}
 			t.Setenv("PATH", dir)
 			if tt.jail != "" {
-				if err := os.WriteFile(jailPath, []byte(tt.jail), 0644); err != nil {
+				if err := os.WriteFile(JailConfigPath, []byte(tt.jail), 0644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -266,7 +281,7 @@ func TestRemove(t *testing.T) {
 			if removed != tt.removed || (err != nil) != tt.wantErr {
 				t.Errorf("got %v, %v", removed, err)
 			}
-			if got, _ := os.ReadFile(jailPath); string(got) != tt.want {
+			if got, _ := os.ReadFile(JailConfigPath); string(got) != tt.want {
 				t.Errorf("file afterwards:\n%s", got)
 			}
 			if logged, _ := os.ReadFile(log); strings.Contains(string(logged), "reload") != tt.reloaded {
@@ -291,25 +306,40 @@ func TestPortSetting(t *testing.T) {
 }
 
 func TestCountsPAM(t *testing.T) {
-	defer func(path string) { jailPath = path }(jailPath)
+	defer func(path string) { JailConfigPath = path }(JailConfigPath)
 	for _, tt := range []struct {
-		name, jail string
-		want       bool
+		name, jail      string
+		active, enabled bool
+		loaded          bool // the PAM jail
+		want            bool
 	}{
-		{"current", wantJail, true},
-		{"no jail", "", true},
-		{"broken, left since fail2ban is off", brokenJail, true},
-		{"edited", oldJail + "# mine\n", false},
-		{"edited, with the PAM jail", "# mine\n" + wantJail, true},
+		{name: "current", jail: wantJail, active: true, loaded: true, want: true},
+		{name: "current, down", jail: wantJail, enabled: true, want: true},
+		{name: "current, off", jail: wantJail, want: true},
+		{name: "current, turned off", jail: wantJail, active: true},
+		{name: "no jail, off", want: true},
+		{name: "no jail, down", enabled: true},
+		{name: "the distribution's jail", active: true},
+		{name: "a PAM jail elsewhere", active: true, loaded: true, want: true},
+		{name: "broken, off", jail: brokenJail, want: true},
+		{name: "broken, down", jail: brokenJail, enabled: true},
+		{name: "edited", jail: oldJail + "# mine\n", active: true},
+		{name: "edited, off", jail: oldJail + "# mine\n"},
+		{name: "edited, with the PAM jail, off", jail: "# mine\n" + wantJail, want: true},
 	} {
 		dir := t.TempDir()
-		jailPath = filepath.Join(dir, "sshtunnel.conf")
-		if err := os.WriteFile(filepath.Join(dir, "fail2ban-client"), []byte("#!/bin/sh\n"), 0755); err != nil {
-			t.Fatal(err)
+		JailConfigPath = filepath.Join(dir, "sshtunnel.conf")
+		for name, body := range map[string]string{
+			"systemctl":       fmt.Sprintf("case $1 in is-active) %t;; is-enabled) %t;; esac", tt.active, tt.enabled),
+			"fail2ban-client": fmt.Sprintf("[ \"$*\" = 'status sshtunnel-pam' ] && %t", tt.loaded),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Setenv("PATH", dir)
 		if tt.jail != "" {
-			if err := os.WriteFile(jailPath, []byte(tt.jail), 0644); err != nil {
+			if err := os.WriteFile(JailConfigPath, []byte(tt.jail), 0644); err != nil {
 				t.Fatal(err)
 			}
 		}

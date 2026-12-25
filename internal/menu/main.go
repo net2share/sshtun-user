@@ -392,6 +392,7 @@ func configureInteractive(osInfo *osdetect.OSInfo) error {
 			tui.PrintWarning("fail2ban setup warning: " + err.Error())
 		}
 	}
+	WarnUncounted()
 
 	fmt.Println()
 	tui.PrintSuccess("Configuration complete!")

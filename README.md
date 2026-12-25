@@ -140,7 +140,7 @@ For key-based auth, add `-i <private_key>`.
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
 - **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password and base drop-ins are left as they are.
 - **Adds the exemption from login penalties** if it is missing and you have not turned penalties off or set `PerSourcePenaltyExemptList` yourself.
-- **Adds the log setting for tunnel users** (`99-tunnel-log.conf`) if it is missing, and the fail2ban jail it needs. If you edited the fail2ban jail, the refresh changes neither and says so.
+- **Adds the log setting for tunnel users** (`99-tunnel-log.conf`) if it is missing, and the fail2ban jail it needs. If fail2ban counts sshd's messages in a jail of yours (you edited ours, set something for `[sshtunnel]` in another file, or use another jail), or sshd does not use PAM, the refresh leaves both as they are and says so. Sessions that are open are logged as before until they reconnect.
 - **Moves users** that older versions left in both groups to the group of their last mode switch.
 
 sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in has no `AuthorizedKeysFile` line and can't be refreshed, users can't be given key authentication until it is.
@@ -172,7 +172,7 @@ Tunnel users are detected by their membership in these groups.
 - Reads the systemd journal, and uses nftables or iptables, whichever is installed, if the default ban action's tool is missing
 - Setup fails with a warning if a jail does not become active
 
-There are two jails, since sshd itself logs nothing about failed logins of tunnel users: `sshtunnel` counts sshd's messages, and `sshtunnel-pam` PAM's. PAM logs a connection once, however many passwords it tries (at most 3). If you edited the file, or use a jail of your own, add this to it, with your ports and limits, and run `fail2ban-client reload`:
+There are two jails, since sshd itself logs nothing about failed logins of tunnel users: `sshtunnel` counts sshd's messages, and `sshtunnel-pam` PAM's. PAM logs a connection once, however many passwords it tries (at most 3). If you edited the file, or use a jail of your own, add this to it, with your ports and limits, and the `banaction` line of `[sshtunnel]` if it has one. Then run `fail2ban-client reload` and `sshtun-user configure --refresh`:
 
 ```ini
 [sshtunnel-pam]
@@ -180,8 +180,11 @@ enabled = true
 port = ssh
 filter = pam-generic[_ttys_re=ssh]
 journalmatch = SYSLOG_FACILITY=10
+ignorecommand = g=$(id -nG -- "<F-USER>") && ! echo "$g" | grep -qwE "sshtunnel-(password|key)"
 backend = systemd
 ```
+
+The `ignorecommand` leaves other users to the jail that counts sshd's messages. Settings of yours for `[sshtunnel]` in a `.local` file do not apply to `[sshtunnel-pam]`.
 
 The jails cover the ports sshd listens on when they are set up. After changing sshd's port, run `sshtun-user configure --refresh`; it leaves an edited file alone. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
 

@@ -54,6 +54,7 @@ func runConfigure(cmd *cobra.Command, args []string) error {
 			tui.PrintWarning("fail2ban setup warning: " + err.Error())
 		}
 	}
+	menu.WarnUncounted()
 
 	fmt.Println()
 	fmt.Println("Configuration complete!")

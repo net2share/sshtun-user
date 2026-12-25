@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 )
 
 // Configuration file paths.
-const (
+// Only tests change these.
+var (
 	MainConfig         = "/etc/ssh/sshd_config"
 	DropInDir          = "/etc/ssh/sshd_config.d"
 	BaseConfig         = "/etc/ssh/sshd_config.d/99-tunnel-base.conf"
@@ -110,16 +112,6 @@ Match Group sshtunnel-key
     MaxSessions 3
 `
 
-// configFiles are the files this tool writes, with their content.
-var configFiles = []struct {
-	path    string
-	content string
-}{
-	{BaseConfig, baseConfigContent},
-	{PasswordAuthConfig, passwordAuthConfigContent},
-	{KeyAuthConfig, keyAuthConfigContent},
-}
-
 // EnsureIncludeDirective ensures the Include directive is present in sshd_config.
 func EnsureIncludeDirective() error {
 	data, err := os.ReadFile(MainConfig)
@@ -174,7 +166,11 @@ func Configure() (err error) {
 		return fmt.Errorf("failed to create drop-in directory: %w", err)
 	}
 
-	for _, cfg := range configFiles {
+	for _, cfg := range []struct{ path, content string }{
+		{BaseConfig, baseConfigContent},
+		{PasswordAuthConfig, passwordAuthConfigContent},
+		{KeyAuthConfig, keyAuthConfigContent},
+	} {
 		if err := os.WriteFile(cfg.path, []byte(cfg.content), 0644); err != nil {
 			return fmt.Errorf("failed to write %s: %w", cfg.path, err)
 		}
@@ -192,9 +188,12 @@ func Configure() (err error) {
 		fmt.Printf("Warning: %s\n", note)
 	}
 
-	hidden, herr := HideDestinations()
+	hidden, note, herr := HideDestinations()
 	if herr != nil {
-		fmt.Printf("Warning: %v\n", herr)
+		note = herr.Error()
+	}
+	if note != "" {
+		fmt.Printf("Warning: %s\n", note)
 	}
 
 	if !exempted && !hidden {
@@ -325,21 +324,13 @@ func writeAtomic(path string, data []byte) error {
 
 // EnsureHostKeys generates SSH host keys if they don't exist.
 func EnsureHostKeys() error {
-	keyTypes := []struct {
-		keyType string
-		path    string
-	}{
-		{"rsa", "/etc/ssh/ssh_host_rsa_key"},
-		{"ecdsa", "/etc/ssh/ssh_host_ecdsa_key"},
-		{"ed25519", "/etc/ssh/ssh_host_ed25519_key"},
-	}
-
-	for _, k := range keyTypes {
-		if _, err := os.Stat(k.path); os.IsNotExist(err) {
-			fmt.Printf("Generating %s host key...\n", k.keyType)
-			cmd := exec.Command("ssh-keygen", "-t", k.keyType, "-f", k.path, "-N", "")
+	for _, keyType := range []string{"rsa", "ecdsa", "ed25519"} {
+		path := filepath.Join(filepath.Dir(MainConfig), "ssh_host_"+keyType+"_key")
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			fmt.Printf("Generating %s host key...\n", keyType)
+			cmd := exec.Command("ssh-keygen", "-t", keyType, "-f", path, "-N", "")
 			if err := cmd.Run(); err != nil {
-				return fmt.Errorf("failed to generate %s host key: %w", k.keyType, err)
+				return fmt.Errorf("failed to generate %s host key: %w", keyType, err)
 			}
 		}
 	}

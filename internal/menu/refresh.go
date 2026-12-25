@@ -10,16 +10,27 @@ import (
 	"github.com/net2share/sshtun-user/pkg/tunneluser"
 )
 
+const addPAMJail = "add the [sshtunnel-pam] jail from sshtun-user's README to your fail2ban jails and run 'fail2ban-client reload'"
+
+// WarnUncounted says so if fail2ban does not count wrong passwords of tunnel
+// users on a server that was just configured.
+func WarnUncounted() {
+	if !sshdconfig.LogsDestinations() && !fail2ban.CountsPAM() {
+		tui.PrintWarning("fail2ban does not count wrong passwords of tunnel users. To ban for them, " + addPAMJail)
+	}
+}
+
 // EnsureCurrent brings a configured server up to this version: the key
 // group's sshd drop-in, the exemption of loopback from login penalties, the
 // drop-in that keeps users' sites out of the log, and users that older
-// versions left in both tunnel groups when switching their mode. It runs before users are created or changed, so a key user never
-// depends on an outdated drop-in. explicit (configure --refresh) also reloads
-// sshd when nothing changed, and says so when everything is current. sshd is
-// reloaded only with a valid config. It also repairs the broken fail2ban jail
-// of older versions. A failure there, with the exemption or with the log is an
-// error only if explicit, as users can be managed without them. It does nothing on a
-// server that is not configured.
+// versions left in both tunnel groups when switching their mode. It runs before
+// users are created or changed, so a key user never depends on an outdated
+// drop-in. explicit (configure --refresh) also reloads sshd when nothing
+// changed, and says so when everything is current. sshd is reloaded only with
+// a valid config. It also repairs the broken fail2ban jail of older versions. A
+// failure there, with the exemption or with the log is an error only if
+// explicit, as users can be managed without them. It does nothing on a server
+// that is not configured.
 func EnsureCurrent(explicit bool) error {
 	if !sshdconfig.IsConfigured() {
 		if explicit {
@@ -67,18 +78,21 @@ func EnsureCurrent(explicit bool) error {
 	switch {
 	case keyErr != nil: // sshd refuses its config
 	case fail2ban.CountsPAM():
-		hidden, err := sshdconfig.HideDestinations()
+		hidden, note, err := sshdconfig.HideDestinations()
 		if err != nil && !explicit {
 			tui.PrintWarning("sshd: " + err.Error())
 		} else {
 			errs = append(errs, err)
 		}
+		if note != "" && explicit {
+			tui.PrintWarning(note)
+		}
 		if hidden {
 			changed = true
-			fmt.Printf("Added %s: sshd no longer logs the sites that tunnel users fail to reach\n", sshdconfig.LogConfig)
+			fmt.Printf("Added %s: sshd no longer logs the sites that tunnel users fail to reach (for open sessions, once they reconnect)\n", sshdconfig.LogConfig)
 		}
-	case explicit && jailErr == nil:
-		tui.PrintWarning("sshd still logs the sites that tunnel users fail to reach: the fail2ban jail in " + fail2ban.JailConfigPath + " was edited, and counts their wrong passwords from that log. To hide the sites, add the [sshtunnel-pam] jail from the README to it, reload fail2ban, then run 'sshtun-user configure --refresh'")
+	case explicit && jailErr == nil && sshdconfig.LogsDestinations():
+		tui.PrintWarning("sshd still logs the sites that tunnel users fail to reach: fail2ban counts their wrong passwords from that log here. To hide the sites, " + addPAMJail + ", then 'sshtun-user configure --refresh'")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err

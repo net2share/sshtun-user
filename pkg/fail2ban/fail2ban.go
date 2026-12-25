@@ -15,13 +15,12 @@ import (
 	"github.com/net2share/go-corelib/osdetect"
 )
 
-// JailConfigPath is the path to the fail2ban jail configuration.
-const JailConfigPath = "/etc/fail2ban/jail.d/sshtunnel.conf"
-
-// Changed by tests.
+// Only tests change these.
 var (
-	jailPath  = JailConfigPath
-	checkWait = 500 * time.Millisecond
+	// JailConfigPath is the path to the fail2ban jail configuration.
+	JailConfigPath = "/etc/fail2ban/jail.d/sshtunnel.conf"
+	// CheckWait is the time between checks whether fail2ban is ready.
+	CheckWait = 500 * time.Millisecond
 )
 
 // brokenJail is the jail that sshtun-user wrote up to v0.3.7. fail2ban has no
@@ -61,8 +60,9 @@ sshd_backend = systemd
 `
 
 // pamJail counts wrong passwords by PAM's messages. sshd itself logs nothing
-// about the logins of tunnel users (sshdconfig.HideDestinations). Other users'
-// failures count in both jails, each on its own.
+// about the logins of tunnel users (sshdconfig.HideDestinations). It leaves
+// other users to the sshtunnel jail: PAM can log a failure for a login that
+// another PAM module, such as sssd's, then accepts.
 const pamJail = "sshtunnel-pam"
 
 const sshdFilter = `filter = sshd
@@ -71,6 +71,8 @@ const sshdFilter = `filter = sshd
 const pamFilter = `# sshd logs nothing about logins of tunnel users; PAM does, once per connection
 filter = pam-generic[_ttys_re=ssh]
 journalmatch = SYSLOG_FACILITY=10
+# Users outside the tunnel groups count only in the sshtunnel jail
+ignorecommand = g=$(id -nG -- "<F-USER>") && ! echo "$g" | grep -qwE "sshtunnel-(password|key)"
 `
 
 const jailBody = `[%s]
@@ -128,7 +130,7 @@ func (c jailConfig) text(pam bool) string {
 	return b.String()
 }
 
-var addAction = regexp.MustCompile(`\['set', 'sshtunnel', 'addaction', '([^']+)'`)
+var addAction = regexp.MustCompile(`\['set', 'sshtunnel(?:-pam)?', 'addaction', '([^']+)'`)
 
 // pickBanaction returns the ban action to set, given the configuration that
 // fail2ban-client -d prints: none if the default action's firewall tool is
@@ -196,12 +198,12 @@ func Install(osInfo *osdetect.OSInfo) error {
 }
 
 // setup writes the jail for this system and activates it. port is the port
-// setting, looked up if empty. start also starts fail2ban; without it, one that
-// does not run gets the file only. If anything fails, setup puts back what was
-// there, so fail2ban's other jails keep running and a repair is tried again
-// next time.
-func setup(port string, start bool) (err error) {
-	old, readErr := os.ReadFile(jailPath)
+// setting, looked up if empty. pam adds the PAM jail. start also starts
+// fail2ban; without it, one that does not run gets the file only. If anything
+// fails, setup puts back what was there, so fail2ban's other jails keep running
+// and a repair is tried again next time.
+func setup(port string, pam, start bool) (err error) {
+	old, readErr := os.ReadFile(JailConfigPath)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return fmt.Errorf("failed to read jail config: %w", readErr)
 	}
@@ -218,7 +220,7 @@ func setup(port string, start bool) (err error) {
 		}
 		var undoErr error
 		if readErr != nil {
-			undoErr = os.Remove(jailPath)
+			undoErr = os.Remove(JailConfigPath)
 		} else {
 			undoErr = writeFile(string(old))
 		}
@@ -233,10 +235,10 @@ func setup(port string, start bool) (err error) {
 			}
 		}
 	}()
-	if err := os.MkdirAll(filepath.Dir(jailPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(JailConfigPath), 0755); err != nil {
 		return fmt.Errorf("failed to create jail.d directory: %w", err)
 	}
-	config, err := writeJail(port)
+	config, err := writeJail(port, pam)
 	if err != nil {
 		return err
 	}
@@ -245,11 +247,11 @@ func setup(port string, start bool) (err error) {
 		if string(old) != config.text(false) { // else only the PAM jail is new
 			stopJail()
 		}
-		if err := activate(); err != nil {
+		if err := activate(pam); err != nil {
 			return err
 		}
 	}
-	return writeFile(config.text(true))
+	return writeFile(config.text(pam))
 }
 
 // stopJail stops our jails if they run, which keeps its bans but removes their
@@ -271,10 +273,10 @@ func stopJail() {
 
 // writeFile replaces the jail file in one step.
 func writeFile(content string) error {
-	tmp := jailPath + ".tmp" // fail2ban reads only *.conf and *.local
+	tmp := JailConfigPath + ".tmp" // fail2ban reads only *.conf and *.local
 	err := os.WriteFile(tmp, []byte(content), 0644)
 	if err == nil {
-		err = os.Rename(tmp, jailPath)
+		err = os.Rename(tmp, JailConfigPath)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -285,7 +287,7 @@ func writeFile(content string) error {
 
 // writeJail writes a jail that fail2ban accepts, with a ban action that works
 // on this system, marked as unfinished. It returns what it is made from.
-func writeJail(port string) (jailConfig, error) {
+func writeJail(port string, pam bool) (jailConfig, error) {
 	if port == "" {
 		port = sshPort()
 	}
@@ -295,7 +297,7 @@ func writeJail(port string) (jailConfig, error) {
 	}
 	config := jailConfig{port: port}
 	for {
-		if err := writeFile(unfinished + config.text(true)); err != nil {
+		if err := writeFile(unfinished + config.text(pam)); err != nil {
 			return config, err
 		}
 		if out, err := run("fail2ban-client", "-t"); err != nil {
@@ -348,12 +350,12 @@ func unitIs(state string) bool {
 
 // Repair replaces the broken jail that sshtun-user wrote up to v0.3.7, and
 // one left by an interrupted setup. A later jail is replaced only if sshd uses
-// other ports than it covers, or it lacks the PAM jail. It returns whether it found one and said
-// what became of it. A jail that was edited, or that does not exist, is left
-// alone, as is one where fail2ban is not installed. fail2ban is not started
-// where it is neither running nor enabled at boot.
+// other ports than it covers, or it lacks the PAM jail. It returns whether it
+// found one and said what became of it. A jail that was edited, or that does
+// not exist, is left alone, as is one where fail2ban is not installed. fail2ban
+// is not started where it is neither running nor enabled at boot.
 func Repair() (bool, error) {
-	content, err := os.ReadFile(jailPath)
+	content, err := os.ReadFile(JailConfigPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -373,31 +375,55 @@ func Repair() (bool, error) {
 		fmt.Println("The fail2ban jail 'sshtunnel' never worked, and fail2ban is neither running nor enabled at boot. To repair and use it: systemctl enable fail2ban && sshtun-user configure --refresh")
 		return true, nil
 	}
-	if err := setup("", true); err != nil {
+	if err := setup("", !overridden(), true); err != nil {
 		return false, fmt.Errorf("could not repair the fail2ban jail 'sshtunnel': %w", err)
 	}
 	fmt.Println("Replaced the fail2ban jail 'sshtunnel', which never worked: IPs are now banned after 5 failed SSH logins in 10 minutes")
 	return true, nil
 }
 
+// overridden reports whether another file of fail2ban sets something for the
+// sshtunnel jail. The PAM jail would not follow it, and could ban an address
+// that the admin exempted.
+func overridden() bool {
+	dir := filepath.Dir(JailConfigPath)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.*"))
+	files = append(files, filepath.Join(filepath.Dir(dir), "jail.conf"), filepath.Join(filepath.Dir(dir), "jail.local"))
+	for _, file := range files {
+		if ext := filepath.Ext(file); file == JailConfigPath || ext != ".conf" && ext != ".local" {
+			continue
+		}
+		if content, err := os.ReadFile(file); err == nil && jailSection.Match(content) {
+			return true
+		}
+	}
+	return false
+}
+
+var jailSection = regexp.MustCompile(`(?m)^\[sshtunnel\]`)
+
 // update replaces a working jail that covers port old if sshd uses others, or
-// if it has no PAM jail, and reports whether it did. Where fail2ban is not
-// running, it stays off.
+// if it has no PAM jail, and reports whether it did. Where fail2ban or the jail
+// is off, it stays off.
 func update(old string, pam bool) (bool, error) {
 	port := sshPort()
 	if port == "" {
 		port = old
 	}
-	if port == old && pam {
+	add := !pam && !overridden()
+	if port == old && !add {
 		return false, nil
 	}
-	if err := setup(port, false); err != nil {
+	if unitIs("active") && !isActive("sshtunnel") {
+		return false, nil
+	}
+	if err := setup(port, pam || add, false); err != nil {
 		return false, fmt.Errorf("could not update the fail2ban jail 'sshtunnel': %w", err)
 	}
 	if port != old {
 		fmt.Printf("The fail2ban jail 'sshtunnel' now covers port %s (it covered %s)\n", portText(port), portText(old))
 	}
-	if !pam {
+	if add {
 		fmt.Printf("Added the fail2ban jail '%s', which counts wrong passwords of tunnel users by PAM's messages\n", pamJail)
 	}
 	if !unitIs("active") {
@@ -407,12 +433,18 @@ func update(old string, pam bool) (bool, error) {
 }
 
 // CountsPAM reports whether sshd's messages about tunnel users can go without
-// taking anything from fail2ban: it counts PAM's, or has no jail of ours that
-// ever worked.
+// taking anything from fail2ban: it counts PAM's, or is off. Without our jail,
+// another one may count sshd's, such as the distribution's.
 func CountsPAM() bool {
-	content, err := os.ReadFile(jailPath)
-	if errors.Is(err, os.ErrNotExist) || !IsInstalled() || string(content) == brokenJail {
+	if !IsInstalled() {
 		return true
+	}
+	if unitIs("active") {
+		return isActive(pamJail)
+	}
+	content, err := os.ReadFile(JailConfigPath)
+	if errors.Is(err, os.ErrNotExist) || string(content) == brokenJail {
+		return !unitIs("enabled")
 	}
 	return strings.Contains(string(content), "\n["+pamJail+"]\n")
 }
@@ -420,14 +452,14 @@ func CountsPAM() bool {
 // Remove removes the jail sshtun-user wrote, and reports whether there was
 // one. fail2ban itself stays, with its other jails.
 func Remove() (bool, error) {
-	content, err := os.ReadFile(jailPath)
+	content, err := os.ReadFile(JailConfigPath)
 	if errors.Is(err, os.ErrNotExist) || err == nil && !strings.Contains(string(content), "# Generated by sshtun-user\n") {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("failed to read jail config: %w", err)
 	}
-	if err := os.Remove(jailPath); err != nil {
+	if err := os.Remove(JailConfigPath); err != nil {
 		return false, fmt.Errorf("failed to remove jail config: %w", err)
 	}
 	if !IsInstalled() {
@@ -439,7 +471,7 @@ func Remove() (bool, error) {
 			return true, err
 		}
 		if _, err := run("fail2ban-client", "-t"); err != nil {
-			_ = os.Remove(jailPath)
+			_ = os.Remove(JailConfigPath)
 			return true, fmt.Errorf("the jail is removed, but fail2ban was not reloaded: %w", configError(out))
 		}
 	}
@@ -449,17 +481,17 @@ func Remove() (bool, error) {
 	return true, reload()
 }
 
-// activate loads the jail and checks that it is active. fail2ban starts in
+// activate loads the jails and checks that they are active. fail2ban starts in
 // the background, so starting it succeeds even if it then exits.
-func activate() error {
+func activate(pam bool) error {
 	if err := reload(); err != nil {
 		return err
 	}
 	for range 20 {
-		if isJailActive() {
+		if isActive("sshtunnel") && (!pam || isActive(pamJail)) {
 			return nil
 		}
-		time.Sleep(checkWait)
+		time.Sleep(CheckWait)
 	}
 	return fmt.Errorf("the fail2ban jail 'sshtunnel' is not active (see 'journalctl -u fail2ban' and /var/log/fail2ban.log)")
 }
@@ -478,7 +510,7 @@ func reload() error {
 	out, err := runFor(slowLimit, "fail2ban-client", "reload")
 	if err != nil {
 		// It may only just have started.
-		time.Sleep(4 * checkWait)
+		time.Sleep(4 * CheckWait)
 		out, err = runFor(slowLimit, "fail2ban-client", "reload")
 	}
 	if err != nil {
@@ -487,13 +519,9 @@ func reload() error {
 	return nil
 }
 
-func isJailActive() bool {
-	for _, name := range []string{"sshtunnel", pamJail} {
-		if _, err := run("fail2ban-client", "status", name); err != nil {
-			return false
-		}
-	}
-	return true
+func isActive(jail string) bool {
+	_, err := run("fail2ban-client", "status", jail)
+	return err == nil
 }
 
 // SetupWithFeedback installs fail2ban if needed, enables it at boot and sets
@@ -504,8 +532,11 @@ func SetupWithFeedback(osInfo *osdetect.OSInfo) error {
 		return nil
 	}
 	fmt.Println("Setting up the fail2ban jail...")
-	if err := setup("", true); err != nil {
+	if err := setup("", true, true); err != nil {
 		return err
+	}
+	if overridden() {
+		fmt.Printf("Note: your own settings for the jail 'sshtunnel' do not apply to '%s', which counts wrong passwords of tunnel users\n", pamJail)
 	}
 	if out, err := run("systemctl", "enable", "fail2ban"); err != nil {
 		return fmt.Errorf("the jail is active, but fail2ban will not start at boot: %s", out)
