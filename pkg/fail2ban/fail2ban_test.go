@@ -162,6 +162,8 @@ func TestSetup(t *testing.T) {
 		{name: "overridden, fresh", fresh: true, client: nft, local: "[sshtunnel]\n", want: wantJail},
 		{name: "overridden in jail.d", jail: oldJail, active: true, client: nft, dropIn: "[sshtunnel]\n", want: oldJail, noCalls: []string{"client"}},
 		{name: "ignorecommand for all", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\nignorecommand = /bin/mine <ip>\n", want: oldJail, noCalls: []string{"client"}},
+		{name: "ignorecommand for all, indented", jail: oldJail, active: true, client: nft, local: " [DEFAULT]\r\n  IgnoreCommand: /bin/mine <ip>\r\n", want: oldJail, noCalls: []string{"client"}},
+		{name: "ignorecommand is a comment", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\nignorecommand = ; none\n", want: wantJail},
 		{name: "empty ignorecommand", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\nignorecommand =\n[x]\nignorecommand = /bin/mine <ip>\n", want: wantJail},
 		{name: "PAM jail turned off, other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) [ $2 = sshtunnel ];; ", want: onPort(wantJail, "2222"), calls: []string{"client reload"}},
 		{name: "another jail's settings", jail: oldJail, active: true, client: nft, local: "[sshd]\n[sshtunnel-x]\n#[sshtunnel]\n", want: wantJail},

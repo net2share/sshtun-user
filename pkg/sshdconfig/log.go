@@ -3,6 +3,7 @@ package sshdconfig
 import (
 	"errors"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -35,26 +36,41 @@ func LogsDestinations() bool {
 	return IsConfigured() && os.IsNotExist(err)
 }
 
-// HidesDestinations reports whether the drop-in is there and not emptied.
+var logLevelFatal = regexp.MustCompile(`(?m)^\s*LogLevel FATAL`)
+
+func usesPAM() (bool, error) {
+	config, err := effectiveConfig()
+	return slices.Contains(strings.Split(config, "\n"), "usepam yes"), err
+}
+
+// HidesDestinations reports whether the drop-in is there, and neither emptied
+// nor commented out.
 func HidesDestinations() bool {
 	content, _ := os.ReadFile(LogConfig)
-	return strings.Contains(string(content), "LogLevel FATAL")
+	return logLevelFatal.Match(content)
 }
 
 // HideDestinations keeps the sites that tunnel users fail to reach out of
 // sshd's log, unless the drop-in exists. hidden is whether it wrote the
 // drop-in and sshd read it, along with the rest of its config; sessions that
-// are open keep the setting they started with. note says why it did not. It
-// does nothing on a server that is not configured.
+// are open keep the setting they started with. note says why it did not, or that
+// sshd stopped using PAM since. It does nothing on a server that is not
+// configured.
 func HideDestinations() (hidden bool, note string, err error) {
 	if !LogsDestinations() {
-		return false, "", nil
+		if !HidesDestinations() {
+			return false, "", nil
+		}
+		if pam, err := usesPAM(); err == nil && !pam {
+			note = "nothing logs or counts wrong passwords of tunnel users: sshd does not use PAM here (UsePAM). Turn it on, or empty " + LogConfig + " and reload sshd"
+		}
+		return false, note, nil
 	}
-	config, err := effectiveConfig()
+	pam, err := usesPAM()
 	if err != nil {
 		return false, "", err
 	}
-	if !slices.Contains(strings.Split(config, "\n"), "usepam yes") {
+	if !pam {
 		return false, "sshd still logs the sites that tunnel users fail to reach: it does not use PAM here (UsePAM), so nothing else would log their wrong passwords", nil
 	}
 	if err := writeAtomic(LogConfig, []byte(logConfigContent)); err != nil {

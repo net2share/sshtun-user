@@ -59,6 +59,7 @@ func TestRefreshLog(t *testing.T) {
 		{name: "a PAM jail elsewhere", fail2ban: "status) true;; ", hidden: true},
 		{name: "no PAM", noPAM: true, warning: true},
 		{name: "fail2ban added later", fail2ban: "status) false;; ", dropIn: "LogLevel FATAL\n", hidden: true, warning: true},
+		{name: "fail2ban added later, quiet", fail2ban: "status) false;; ", dropIn: "LogLevel FATAL\n", quiet: true, hidden: true},
 		{name: "undone by the admin", fail2ban: "status) false;; ", dropIn: "# mine\n"},
 	}
 	for _, tt := range tests {

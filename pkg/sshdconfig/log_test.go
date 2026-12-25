@@ -60,6 +60,8 @@ func TestHideDestinations(t *testing.T) {
 		{name: "kept", sshd: pam, old: "# mine\n", want: "# mine\n"},
 		{name: "not configured", sshd: pam, unconfigured: true},
 		{name: "no PAM", sshd: "-T) echo usepam no;; ", note: true},
+		{name: "PAM turned off later", sshd: "-T) echo usepam no;; ", old: logConfigContent, want: logConfigContent, note: true},
+		{name: "commented out", sshd: "-T) echo usepam no;; ", old: strings.ReplaceAll(logConfigContent, "\n", "\n#"), want: strings.ReplaceAll(logConfigContent, "\n", "\n#")},
 		{name: "config unreadable", sshd: "-T) exit 1;; ", wantErr: true},
 		{name: "invalid", sshd: pam + "-t) [ ! -e $log_config ];; ", wantErr: true},
 		{name: "started again by a connection", sshd: pam, systemctl: "reload) echo 2 > $log_config.pid; false;; show) [ $2 != --property=MainPID ] || cat $log_config.pid 2>/dev/null || echo 1;; ", want: logConfigContent, hidden: true, reloaded: true},

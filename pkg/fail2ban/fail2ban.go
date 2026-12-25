@@ -402,6 +402,7 @@ func overridden() bool {
 		content, _ := os.ReadFile(file)
 		section := ""
 		for _, line := range strings.Split(string(content), "\n") {
+			line = strings.TrimSpace(line)
 			if name, found := strings.CutPrefix(line, "["); found {
 				section, _, _ = strings.Cut(name, "]")
 			}
@@ -413,7 +414,7 @@ func overridden() bool {
 	return false
 }
 
-var ignoreCommand = regexp.MustCompile(`^ignorecommand\s*[=:]\s*\S`)
+var ignoreCommand = regexp.MustCompile(`(?i)^ignorecommand\s*[=:]\s*[^\s;]`)
 
 // update replaces a working jail that covers port old if sshd uses others, or
 // if it has no PAM jail, and reports whether it did. Where fail2ban or the jail
@@ -569,7 +570,7 @@ func SetupWithFeedback(osInfo *osdetect.OSInfo) error {
 		return err
 	}
 	if overridden() {
-		fmt.Printf("Note: your own settings for the jail 'sshtunnel' do not apply to '%s', which counts wrong passwords of tunnel users\n", pamJail)
+		fmt.Printf("Note: your own settings for the jail 'sshtunnel', and a default ignorecommand, do not apply to '%s', which counts wrong passwords of tunnel users\n", pamJail)
 	}
 	if out, err := run("systemctl", "enable", "fail2ban"); err != nil {
 		return fmt.Errorf("the jail is active, but fail2ban will not start at boot: %s", out)
