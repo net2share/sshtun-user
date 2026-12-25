@@ -75,25 +75,35 @@ func ExemptLoopback() (added bool, note string, err error) {
 		}
 		return false, "sshd's config overrides or does not include " + PenaltyConfig + ", so failed logins of one user of a tunnel on this server can lock out the others", nil
 	}
-	if err := loadExemption(); err != nil {
-		err = fmt.Errorf("sshd did not reload with the exemption from login penalties, so it was taken out again; to retry, delete %s: %w", PenaltyConfig, err)
-		if werr := writeAtomic(PenaltyConfig, []byte(penaltyConfigRefused)); werr != nil {
-			err = errors.Join(err, werr, os.Remove(PenaltyConfig))
-		}
-		if !sshdActive() {
-			for _, svc := range sshServices {
-				exec.Command("systemctl", "reset-failed", svc).Run() // lifts the start limit
-			}
-			err = errors.Join(err, startSSHD())
-		}
+	if err := loadDropIn(PenaltyConfig, penaltyConfigRefused); err != nil {
 		return false, "", err
 	}
 	return true, "", nil
 }
 
-// loadExemption has sshd read the drop-in. Unlike Reload, it never restarts a
-// running sshd: if the service refuses the drop-in, it would not start again.
-func loadExemption() error {
+// loadDropIn has sshd read a new drop-in. If that fails, it replaces the
+// drop-in with refused, and sees to it that sshd runs.
+func loadDropIn(path, refused string) error {
+	err := reloadRunning()
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("sshd did not reload with %s, so its setting was taken out again; to retry, delete that file: %w", path, err)
+	if werr := writeAtomic(path, []byte(refused)); werr != nil {
+		err = errors.Join(err, werr, os.Remove(path))
+	}
+	if !sshdActive() {
+		for _, svc := range sshServices {
+			exec.Command("systemctl", "reset-failed", svc).Run() // lifts the start limit
+		}
+		err = errors.Join(err, startSSHD())
+	}
+	return err
+}
+
+// reloadRunning has sshd read its config. Unlike Reload, it never restarts a
+// running sshd: if the service refuses the config, it would not start again.
+func reloadRunning() error {
 	if !sshdActive() {
 		return Reload() // starts it
 	}
