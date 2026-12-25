@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.12](https://github.com/net2share/sshtun-user/compare/v0.3.11...v0.3.12) (2026-12-25)
+
+
+### Bug Fixes
+
+* **sshd:** keep the sites that tunnel users visit out of the log ([#33](https://github.com/net2share/sshtun-user/issues/33)) ([139bf9d](https://github.com/net2share/sshtun-user/commit/139bf9dfeaed510095f275786bbed4a6441d2a09))
+
 ## [0.3.11](https://github.com/net2share/sshtun-user/compare/v0.3.10...v0.3.11) (2026-12-24)
 
 
