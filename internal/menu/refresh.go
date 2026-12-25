@@ -10,13 +10,11 @@ import (
 	"github.com/net2share/sshtun-user/pkg/tunneluser"
 )
 
-const addPAMJail = "add the [sshtunnel-pam] jail from sshtun-user's README to your fail2ban jails and run 'fail2ban-client reload'"
-
 // WarnUncounted says so if fail2ban does not count wrong passwords of tunnel
-// users on a server that was just configured.
+// users where sshd does not log them.
 func WarnUncounted() {
-	if !sshdconfig.LogsDestinations() && !fail2ban.CountsPAM() {
-		tui.PrintWarning("fail2ban does not count wrong passwords of tunnel users. To ban for them, " + addPAMJail)
+	if sshdconfig.HidesDestinations() && !fail2ban.CountsPAM() {
+		tui.PrintWarning("fail2ban does not count wrong passwords of tunnel users. To ban for them, " + fail2ban.CountPAMAdvice())
 	}
 }
 
@@ -89,10 +87,12 @@ func EnsureCurrent(explicit bool) error {
 		}
 		if hidden {
 			changed = true
-			fmt.Printf("Added %s: sshd no longer logs the sites that tunnel users fail to reach (for open sessions, once they reconnect)\n", sshdconfig.LogConfig)
+			fmt.Printf("Added %s: sshd no longer logs the sites that tunnel users fail to reach, nor their failed logins (for open sessions, once they reconnect). PAM still logs the failed logins, but fail2ban jails and other tools that read only sshd's messages no longer see them\n", sshdconfig.LogConfig)
 		}
 	case explicit && jailErr == nil && sshdconfig.LogsDestinations():
-		tui.PrintWarning("sshd still logs the sites that tunnel users fail to reach: fail2ban counts their wrong passwords from that log here. To hide the sites, " + addPAMJail + ", then 'sshtun-user configure --refresh'")
+		tui.PrintWarning("sshd still logs the sites that tunnel users fail to reach: fail2ban counts their wrong passwords from that log here. To hide the sites, " + fail2ban.CountPAMAdvice() + ", then run 'sshtun-user configure --refresh'")
+	case explicit && jailErr == nil:
+		WarnUncounted()
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err

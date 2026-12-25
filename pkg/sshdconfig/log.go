@@ -35,6 +35,12 @@ func LogsDestinations() bool {
 	return IsConfigured() && os.IsNotExist(err)
 }
 
+// HidesDestinations reports whether the drop-in is there and not emptied.
+func HidesDestinations() bool {
+	content, _ := os.ReadFile(LogConfig)
+	return strings.Contains(string(content), "LogLevel FATAL")
+}
+
 // HideDestinations keeps the sites that tunnel users fail to reach out of
 // sshd's log, unless the drop-in exists. hidden is whether it wrote the
 // drop-in and sshd read it, along with the rest of its config; sessions that

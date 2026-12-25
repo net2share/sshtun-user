@@ -140,7 +140,7 @@ For key-based auth, add `-i <private_key>`.
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
 - **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password and base drop-ins are left as they are.
 - **Adds the exemption from login penalties** if it is missing and you have not turned penalties off or set `PerSourcePenaltyExemptList` yourself.
-- **Adds the log setting for tunnel users** (`99-tunnel-log.conf`) if it is missing, and the fail2ban jail it needs. If fail2ban counts sshd's messages in a jail of yours (you edited ours, set something for `[sshtunnel]` in another file, or use another jail), or sshd does not use PAM, the refresh leaves both as they are and says so. Sessions that are open are logged as before until they reconnect.
+- **Adds the log setting for tunnel users** (`99-tunnel-log.conf`) if it is missing, and the fail2ban jail it needs. It does not add the log setting, and says so, where fail2ban would then miss their wrong passwords (you edited our jail, set something for `[sshtunnel]` or a default `ignorecommand` in another file, or use only a jail of your own), or where sshd does not use PAM. Sessions that are open are logged as before until they reconnect.
 - **Moves users** that older versions left in both groups to the group of their last mode switch.
 
 sshd is reloaded only if its config passes `sshd -t`. If an older key drop-in has no `AuthorizedKeysFile` line and can't be refreshed, users can't be given key authentication until it is.
@@ -151,7 +151,7 @@ OpenSSH 9.8 and newer refuses an address for a while after failed logins. Users 
 
 #### Log of tunnel users
 
-For each connection through a tunnel that fails, sshd would log the site, next to the user's name. It has no finer setting for this than `LogLevel FATAL`, which also hides its messages about their failed logins. The journal still shows, under the same process ID, the address a user connected from and when they logged in and out, and PAM logs wrong passwords. To get sshd's messages back, empty `99-tunnel-log.conf` and reload sshd; a deleted file is created again.
+For each connection through a tunnel that fails, sshd would log the site, next to the user's name. It has no finer setting for this than `LogLevel FATAL`, which also hides its messages about their failed logins, so jails and other tools that read only those, such as fail2ban's own `[sshd]` jail, no longer see them. A `LogLevel` you set for these users earlier in sshd's config takes precedence. The journal still shows, under the same process ID, the address a user connected from and when they logged in and out, and PAM logs wrong passwords. To get sshd's messages back, empty `99-tunnel-log.conf` and reload sshd; a deleted file is created again.
 
 ### User Groups
 
@@ -184,7 +184,7 @@ ignorecommand = g=$(id -nG -- "<F-USER>") && ! echo "$g" | grep -qwE "sshtunnel-
 backend = systemd
 ```
 
-The `ignorecommand` leaves other users to the jail that counts sshd's messages. Settings of yours for `[sshtunnel]` in a `.local` file do not apply to `[sshtunnel-pam]`.
+The `ignorecommand` leaves other users to the jail that counts sshd's messages. It replaces a default one of yours; exempt addresses with `ignoreip` instead. Settings of yours for `[sshtunnel]` in a `.local` file do not apply to `[sshtunnel-pam]`.
 
 The jails cover the ports sshd listens on when they are set up. After changing sshd's port, run `sshtun-user configure --refresh`; it leaves an edited file alone. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
 

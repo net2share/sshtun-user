@@ -25,7 +25,7 @@ func fakeServer(t *testing.T, sshd, systemctl string) (log string) {
 		MainConfig:                              "Include /etc/ssh/sshd_config.d/*.conf\n",
 		BaseConfig:                              baseConfigContent,
 		filepath.Join(dir, "bin", "sshd"):       "#!/bin/sh\nlog_config=" + LogConfig + "\ncase $1 in " + sshd + "esac\n",
-		filepath.Join(dir, "bin", "systemctl"):  "#!/bin/sh\necho \"$*\" >> " + log + "\nlog_config=" + LogConfig + "\ncase $1 in " + systemctl + "esac\n",
+		filepath.Join(dir, "bin", "systemctl"):  "#!/bin/sh\nPATH=$PATH:/usr/bin:/bin\necho \"$*\" >> " + log + "\nlog_config=" + LogConfig + "\ncase $1 in " + systemctl + "esac\n",
 		filepath.Join(dir, "bin", "ssh-keygen"): "#!/bin/sh\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -62,6 +62,8 @@ func TestHideDestinations(t *testing.T) {
 		{name: "no PAM", sshd: "-T) echo usepam no;; ", note: true},
 		{name: "config unreadable", sshd: "-T) exit 1;; ", wantErr: true},
 		{name: "invalid", sshd: pam + "-t) [ ! -e $log_config ];; ", wantErr: true},
+		{name: "started again by a connection", sshd: pam, systemctl: "reload) echo 2 > $log_config.pid; false;; show) [ $2 != --property=MainPID ] || cat $log_config.pid 2>/dev/null || echo 1;; ", want: logConfigContent, hidden: true, reloaded: true},
+		{name: "reload refused, same process", sshd: pam, systemctl: "reload) false;; show) [ $2 != --property=MainPID ] || echo 1;; ", want: logConfigRefused, wantErr: true, reloaded: true},
 		{name: "reload refused", sshd: pam, systemctl: "reload) false;; ", want: logConfigRefused, wantErr: true, reloaded: true},
 	}
 	for _, tt := range tests {
@@ -84,6 +86,9 @@ func TestHideDestinations(t *testing.T) {
 			}
 			if got := content(LogConfig); got != tt.want {
 				t.Errorf("drop-in:\n%s", got)
+			}
+			if HidesDestinations() != (tt.want == logConfigContent) {
+				t.Errorf("HidesDestinations: %v", HidesDestinations())
 			}
 			if strings.Contains(content(log), "reload") != tt.reloaded {
 				t.Errorf("systemctl calls:\n%s", content(log))
@@ -109,6 +114,18 @@ func TestConfigureAndRemove(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(DropInDir); len(files) != 0 {
 		t.Errorf("Remove left %v", files)
+	}
+}
+
+// Where neither the log setting nor the exemption applies, Configure reloads
+// sshd itself.
+func TestConfigureReloads(t *testing.T) {
+	log := fakeServer(t, "-T) echo usepam no;; ", "")
+	if err := Configure(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(content(log), "reload") || !LogsDestinations() {
+		t.Errorf("calls:\n%s", content(log))
 	}
 }
 

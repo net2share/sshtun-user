@@ -43,6 +43,7 @@ func TestRefreshLog(t *testing.T) {
 		jail     string // "" for none, oldJail for v0.3.11's, else as it is
 		fail2ban string // what fail2ban-client does, by $1; "" if not installed
 		dropIn   string // the log drop-in before; "" for none
+		noPAM    bool   // sshd does not use it
 		quiet    bool   // not configure --refresh
 		hidden   bool
 		warning  bool
@@ -56,6 +57,8 @@ func TestRefreshLog(t *testing.T) {
 		{name: "edited jail, quiet", jail: "[sshtunnel]\n", fail2ban: "status) [ $2 = sshtunnel ];; ", quiet: true},
 		{name: "the distribution's jail", fail2ban: "status) false;; ", warning: true},
 		{name: "a PAM jail elsewhere", fail2ban: "status) true;; ", hidden: true},
+		{name: "no PAM", noPAM: true, warning: true},
+		{name: "fail2ban added later", fail2ban: "status) false;; ", dropIn: "LogLevel FATAL\n", hidden: true, warning: true},
 		{name: "undone by the admin", fail2ban: "status) false;; ", dropIn: "# mine\n"},
 	}
 	for _, tt := range tests {
@@ -80,7 +83,11 @@ func TestRefreshLog(t *testing.T) {
 			}
 			t.Setenv("PATH", filepath.Join(dir, "bin"))
 			write(sshdconfig.BaseConfig, "")
-			script("sshd", "-T) echo usepam yes; echo listenaddress 0.0.0.0:22;; ")
+			usePAM := "yes"
+			if tt.noPAM {
+				usePAM = "no"
+			}
+			script("sshd", "-T) echo usepam "+usePAM+"; echo listenaddress 0.0.0.0:22;; ")
 			script("systemctl", "")
 			if tt.jail == oldJail {
 				script("fail2ban-client", "")
@@ -118,7 +125,7 @@ func TestRefreshLog(t *testing.T) {
 			if hidden := strings.Contains(string(dropIn), "LogLevel FATAL"); hidden != tt.hidden {
 				t.Errorf("hidden: %v\n%s", hidden, out)
 			}
-			warned := strings.Contains(out, "sshd still logs the sites") || strings.Contains(out, "could not update the fail2ban jail")
+			warned := strings.Contains(out, "sshd still logs the sites") || strings.Contains(out, "fail2ban does not count") || strings.Contains(out, "could not update the fail2ban jail")
 			if warned != tt.warning {
 				t.Errorf("warning: %v\n%s", warned, out)
 			}
@@ -127,9 +134,9 @@ func TestRefreshLog(t *testing.T) {
 			}
 
 			// A server set up just now has it hidden already.
-			write(sshdconfig.LogConfig, "x")
+			write(sshdconfig.LogConfig, "LogLevel FATAL\n")
 			uncounted := strings.Contains(output(t, WarnUncounted), "does not count")
-			if want := tt.warning || tt.wantErr || tt.jail != "" && !tt.hidden || tt.dropIn != ""; uncounted != want {
+			if uncounted == fail2ban.CountsPAM() {
 				t.Errorf("WarnUncounted: %v", uncounted)
 			}
 		})

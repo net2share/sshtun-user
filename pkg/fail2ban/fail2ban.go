@@ -213,6 +213,8 @@ func setup(port string, pam, start bool) (err error) {
 		old = []byte(brokenJail)
 	}
 	wanted := unitIs("active") || unitIs("enabled")
+	// The admin may have turned the PAM jail off in another file.
+	pamOff := hasPAMJail(string(old)) && isActive("sshtunnel") && !isActive(pamJail)
 	reloaded := false
 	defer func() {
 		if err == nil {
@@ -247,7 +249,7 @@ func setup(port string, pam, start bool) (err error) {
 		if string(old) != config.text(false) { // else only the PAM jail is new
 			stopJail()
 		}
-		if err := activate(pam); err != nil {
+		if err := activate(pam && !pamOff); err != nil {
 			return err
 		}
 	}
@@ -378,13 +380,17 @@ func Repair() (bool, error) {
 	if err := setup("", !overridden(), true); err != nil {
 		return false, fmt.Errorf("could not repair the fail2ban jail 'sshtunnel': %w", err)
 	}
-	fmt.Println("Replaced the fail2ban jail 'sshtunnel', which never worked: IPs are now banned after 5 failed SSH logins in 10 minutes")
+	if string(content) == brokenJail {
+		fmt.Println("Replaced the fail2ban jail 'sshtunnel', which never worked: IPs are now banned after 5 failed SSH logins in 10 minutes")
+	} else {
+		fmt.Println("Finished setting up the fail2ban jail 'sshtunnel', which was interrupted")
+	}
 	return true, nil
 }
 
 // overridden reports whether another file of fail2ban sets something for the
-// sshtunnel jail. The PAM jail would not follow it, and could ban an address
-// that the admin exempted.
+// sshtunnel jail, or an ignorecommand for all. The PAM jail would not follow
+// it, and could ban an address that the admin exempted.
 func overridden() bool {
 	dir := filepath.Dir(JailConfigPath)
 	files, _ := filepath.Glob(filepath.Join(dir, "*.*"))
@@ -393,14 +399,21 @@ func overridden() bool {
 		if ext := filepath.Ext(file); file == JailConfigPath || ext != ".conf" && ext != ".local" {
 			continue
 		}
-		if content, err := os.ReadFile(file); err == nil && jailSection.Match(content) {
-			return true
+		content, _ := os.ReadFile(file)
+		section := ""
+		for _, line := range strings.Split(string(content), "\n") {
+			if name, found := strings.CutPrefix(line, "["); found {
+				section, _, _ = strings.Cut(name, "]")
+			}
+			if section == "sshtunnel" || section == "DEFAULT" && ignoreCommand.MatchString(line) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-var jailSection = regexp.MustCompile(`(?m)^\[sshtunnel\]`)
+var ignoreCommand = regexp.MustCompile(`^ignorecommand\s*[=:]\s*\S`)
 
 // update replaces a working jail that covers port old if sshd uses others, or
 // if it has no PAM jail, and reports whether it did. Where fail2ban or the jail
@@ -446,7 +459,27 @@ func CountsPAM() bool {
 	if errors.Is(err, os.ErrNotExist) || string(content) == brokenJail {
 		return !unitIs("enabled")
 	}
-	return strings.Contains(string(content), "\n["+pamJail+"]\n")
+	return hasPAMJail(string(content))
+}
+
+func hasPAMJail(content string) bool {
+	return strings.Contains(content, "\n["+pamJail+"]\n")
+}
+
+// CountPAMAdvice tells the admin how to make CountsPAM true.
+func CountPAMAdvice() string {
+	content, _ := os.ReadFile(JailConfigPath)
+	_, _, ok := unedited(string(content))
+	missing := ""
+	switch {
+	case hasPAMJail(string(content)):
+		missing = pamJail
+	case ok && !overridden():
+		missing = "sshtunnel"
+	default:
+		return "add the [sshtunnel-pam] jail from sshtun-user's README to your fail2ban jails and run 'fail2ban-client reload'"
+	}
+	return "see to it that 'fail2ban-client status' lists the jail '" + missing + "' (fail2ban may still be starting, or the jail is turned off)"
 }
 
 // Remove removes the jail sshtun-user wrote, and reports whether there was

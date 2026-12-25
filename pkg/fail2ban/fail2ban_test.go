@@ -116,6 +116,7 @@ func TestSetup(t *testing.T) {
 		active, enabled bool
 		listen          string // sshd's listen address; "" if sshd -T fails
 		local           string // the admin's jail.local
+		dropIn          string // the admin's jail.d/sshtunnel.local
 		client          string // what fail2ban-client does, by $1; $jail is the file
 		want            string // the file afterwards; "" for no file
 		wantErr         bool
@@ -159,6 +160,10 @@ func TestSetup(t *testing.T) {
 		{name: "overridden, other port", jail: oldJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) [ $2 = sshtunnel ];; ", local: "[sshtunnel]\n", want: onPort(oldJail, "2222"), calls: []string{"client reload"}},
 		{name: "overridden, broken", jail: brokenJail, active: true, client: nft, local: "[sshtunnel]\n", want: oldJail, calls: []string{"client reload"}},
 		{name: "overridden, fresh", fresh: true, client: nft, local: "[sshtunnel]\n", want: wantJail},
+		{name: "overridden in jail.d", jail: oldJail, active: true, client: nft, dropIn: "[sshtunnel]\n", want: oldJail, noCalls: []string{"client"}},
+		{name: "ignorecommand for all", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\nignorecommand = /bin/mine <ip>\n", want: oldJail, noCalls: []string{"client"}},
+		{name: "empty ignorecommand", jail: oldJail, active: true, client: nft, local: "[DEFAULT]\nignorecommand =\n[x]\nignorecommand = /bin/mine <ip>\n", want: wantJail},
+		{name: "PAM jail turned off, other port", jail: wantJail, active: true, listen: "0.0.0.0:2222", client: nft + "status) [ $2 = sshtunnel ];; ", want: onPort(wantJail, "2222"), calls: []string{"client reload"}},
 		{name: "another jail's settings", jail: oldJail, active: true, client: nft, local: "[sshd]\n[sshtunnel-x]\n#[sshtunnel]\n", want: wantJail},
 		{name: "broken, other port", jail: brokenJail, active: true, listen: "0.0.0.0:2222", client: nft, want: onPort(wantJail, "2222")},
 		{name: "fresh fails", fresh: true, client: nft + "status) exit 1;; ", wantErr: true, noCalls: []string{"systemctl enable"}},
@@ -197,10 +202,15 @@ func TestSetup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tt.jail != "" {
-				if err := os.Mkdir(filepath.Dir(JailConfigPath), 0755); err != nil {
+			if err := os.Mkdir(filepath.Dir(JailConfigPath), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if tt.dropIn != "" {
+				if err := os.WriteFile(filepath.Join(dir, "jail.d", "sshtunnel.local"), []byte(tt.dropIn), 0644); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tt.jail != "" {
 				if err := os.WriteFile(JailConfigPath, []byte(tt.jail), 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -312,18 +322,20 @@ func TestCountsPAM(t *testing.T) {
 		active, enabled bool
 		loaded          bool // the PAM jail
 		want            bool
+		advice          string
 	}{
 		{name: "current", jail: wantJail, active: true, loaded: true, want: true},
 		{name: "current, down", jail: wantJail, enabled: true, want: true},
 		{name: "current, off", jail: wantJail, want: true},
-		{name: "current, turned off", jail: wantJail, active: true},
+		{name: "current, turned off", jail: wantJail, active: true, advice: "lists the jail 'sshtunnel-pam'"},
+		{name: "v0.3.11, starting", jail: oldJail, active: true, advice: "lists the jail 'sshtunnel'"},
 		{name: "no jail, off", want: true},
 		{name: "no jail, down", enabled: true},
-		{name: "the distribution's jail", active: true},
+		{name: "the distribution's jail", active: true, advice: "add the [sshtunnel-pam] jail"},
 		{name: "a PAM jail elsewhere", active: true, loaded: true, want: true},
 		{name: "broken, off", jail: brokenJail, want: true},
 		{name: "broken, down", jail: brokenJail, enabled: true},
-		{name: "edited", jail: oldJail + "# mine\n", active: true},
+		{name: "edited", jail: oldJail + "# mine\n", active: true, advice: "add the [sshtunnel-pam] jail"},
 		{name: "edited, off", jail: oldJail + "# mine\n"},
 		{name: "edited, with the PAM jail, off", jail: "# mine\n" + wantJail, want: true},
 	} {
@@ -345,6 +357,9 @@ func TestCountsPAM(t *testing.T) {
 		}
 		if got := CountsPAM(); got != tt.want {
 			t.Errorf("%s: got %v", tt.name, got)
+		}
+		if got := CountPAMAdvice(); !strings.Contains(got, tt.advice) {
+			t.Errorf("%s: advice %q", tt.name, got)
 		}
 	}
 }

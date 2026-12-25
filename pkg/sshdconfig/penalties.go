@@ -108,6 +108,7 @@ func reloadRunning() error {
 	if !sshdActive() {
 		return Reload() // starts it
 	}
+	pid := sshdPID()
 	reloaded := slices.ContainsFunc(sshServices, func(svc string) bool {
 		return exec.Command("systemctl", "reload", svc).Run() == nil
 	})
@@ -117,10 +118,21 @@ func reloadRunning() error {
 	if !sshdActive() {
 		return startSSHD()
 	}
-	if !reloaded {
+	// One that a connection has started again already has the new config.
+	if !reloaded && sshdPID() == pid {
 		return errors.New("the service refused to reload")
 	}
 	return nil
+}
+
+func sshdPID() string {
+	for _, svc := range sshServices {
+		out, err := exec.Command("systemctl", "show", "--property=MainPID", "--value", svc).Output()
+		if pid := strings.TrimSpace(string(out)); err == nil && pid != "" && pid != "0" {
+			return pid
+		}
+	}
+	return ""
 }
 
 func sshdActive() bool {
