@@ -61,9 +61,9 @@ func fakeSystemctl(t *testing.T, script string) (calls func() string) {
 }
 
 // A failed reload must not lead to a restart, which would stop sshd.
-func TestLoadExemptionKeepsSSHDRunning(t *testing.T) {
+func TestReloadRunningKeepsSSHDRunning(t *testing.T) {
 	calls := fakeSystemctl(t, `[ "$1" = is-active ]`)
-	if err := loadExemption(); err == nil {
+	if err := reloadRunning(); err == nil {
 		t.Error("the failed reload is not an error")
 	}
 	if c := calls(); !strings.Contains(c, "reload ssh\n") || strings.Contains(c, "start") || strings.Contains(c, "stop") {
@@ -71,15 +71,39 @@ func TestLoadExemptionKeepsSSHDRunning(t *testing.T) {
 	}
 }
 
-func TestLoadExemptionStartsEndedSSHD(t *testing.T) {
+func TestReloadRunningStartsEndedSSHD(t *testing.T) {
 	calls := fakeSystemctl(t, `case "$1" in
 is-active) [ ! -e "$0.ended" ] ;;
 reload) : >"$0.ended"; exit 1 ;;
 esac`)
-	if err := loadExemption(); err != nil {
+	if err := reloadRunning(); err != nil {
 		t.Error(err)
 	}
 	if c := calls(); !strings.Contains(c, "\nstart sshd\n") {
+		t.Errorf("systemctl was called with:\n%s", c)
+	}
+}
+
+// If sshd does not reload with a new drop-in, a note takes its place, and
+// sshd is started again.
+func TestLoadDropInPutsBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "99.conf")
+	if err := os.WriteFile(path, []byte("Setting x\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	calls := fakeSystemctl(t, `case "$1" in
+is-active) [ ! -e "$0.ended" ] ;;
+reload) : >"$0.ended"; exit 1 ;;
+start) while read -r line; do case "$line" in Setting*) exit 1 ;; esac; done <`+path+` ;;
+esac`)
+	err := loadDropIn(path, "# refused\n")
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "# refused\n" {
+		t.Errorf("the drop-in is %q", data)
+	}
+	if c := calls(); !strings.HasSuffix(c, "\nstart sshd\n") {
 		t.Errorf("systemctl was called with:\n%s", c)
 	}
 }

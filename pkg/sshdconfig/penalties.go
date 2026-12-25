@@ -13,7 +13,8 @@ import (
 )
 
 // PenaltyConfig is the drop-in that exempts loopback from login penalties.
-const PenaltyConfig = "/etc/ssh/sshd_config.d/99-tunnel-penalties.conf"
+// Only tests change it.
+var PenaltyConfig = "/etc/ssh/sshd_config.d/99-tunnel-penalties.conf"
 
 // loopback includes the form IPv4 loopback has on a dual-stack socket, such
 // as one systemd opens for sshd.
@@ -75,28 +76,39 @@ func ExemptLoopback() (added bool, note string, err error) {
 		}
 		return false, "sshd's config overrides or does not include " + PenaltyConfig + ", so failed logins of one user of a tunnel on this server can lock out the others", nil
 	}
-	if err := loadExemption(); err != nil {
-		err = fmt.Errorf("sshd did not reload with the exemption from login penalties, so it was taken out again; to retry, delete %s: %w", PenaltyConfig, err)
-		if werr := writeAtomic(PenaltyConfig, []byte(penaltyConfigRefused)); werr != nil {
-			err = errors.Join(err, werr, os.Remove(PenaltyConfig))
-		}
-		if !sshdActive() {
-			for _, svc := range sshServices {
-				exec.Command("systemctl", "reset-failed", svc).Run() // lifts the start limit
-			}
-			err = errors.Join(err, startSSHD())
-		}
+	if err := loadDropIn(PenaltyConfig, penaltyConfigRefused); err != nil {
 		return false, "", err
 	}
 	return true, "", nil
 }
 
-// loadExemption has sshd read the drop-in. Unlike Reload, it never restarts a
-// running sshd: if the service refuses the drop-in, it would not start again.
-func loadExemption() error {
+// loadDropIn has sshd read a new drop-in. If that fails, it replaces the
+// drop-in with refused, and sees to it that sshd runs.
+func loadDropIn(path, refused string) error {
+	err := reloadRunning()
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("sshd did not reload with %s, so its setting was taken out again; to retry, delete that file: %w", path, err)
+	if werr := writeAtomic(path, []byte(refused)); werr != nil {
+		err = errors.Join(err, werr, os.Remove(path))
+	}
+	if !sshdActive() {
+		for _, svc := range sshServices {
+			exec.Command("systemctl", "reset-failed", svc).Run() // lifts the start limit
+		}
+		err = errors.Join(err, startSSHD())
+	}
+	return err
+}
+
+// reloadRunning has sshd read its config. Unlike Reload, it never restarts a
+// running sshd: if the service refuses the config, it would not start again.
+func reloadRunning() error {
 	if !sshdActive() {
 		return Reload() // starts it
 	}
+	pid := sshdPID()
 	reloaded := slices.ContainsFunc(sshServices, func(svc string) bool {
 		return exec.Command("systemctl", "reload", svc).Run() == nil
 	})
@@ -106,10 +118,21 @@ func loadExemption() error {
 	if !sshdActive() {
 		return startSSHD()
 	}
-	if !reloaded {
+	// One that a connection has started again already has the new config.
+	if !reloaded && sshdPID() == pid {
 		return errors.New("the service refused to reload")
 	}
 	return nil
+}
+
+func sshdPID() string {
+	for _, svc := range sshServices {
+		out, err := exec.Command("systemctl", "show", "--property=MainPID", "--value", svc).Output()
+		if pid := strings.TrimSpace(string(out)); err == nil && pid != "" && pid != "0" {
+			return pid
+		}
+	}
+	return ""
 }
 
 func sshdActive() bool {
@@ -145,8 +168,18 @@ func exemptsLoopback(list string) bool {
 // loginPenalties returns whether sshd penalizes addresses for failed logins,
 // and the addresses it exempts ("none" if none).
 func loginPenalties() (on bool, exempt string, err error) {
-	// A Match block may need the details of a connection; any will do, since
-	// it cannot change the penalties.
+	config, err := effectiveConfig()
+	if err != nil {
+		return false, "", err
+	}
+	on, exempt = parsePenalties(config)
+	return on, exempt, nil
+}
+
+// effectiveConfig returns the output of 'sshd -T'.
+func effectiveConfig() (string, error) {
+	// A Match block may need the details of a connection; any will do for the
+	// settings read here, which it cannot change.
 	out, err := exec.Command(sshdPath(), "-T", "-f", MainConfig,
 		"-C", "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22").Output()
 	if err != nil {
@@ -154,10 +187,9 @@ func loginPenalties() (on bool, exempt string, err error) {
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
 		}
-		return false, "", fmt.Errorf("cannot read sshd's login penalties: %w", err)
+		return "", fmt.Errorf("cannot read sshd's config: %w", err)
 	}
-	on, exempt = parsePenalties(string(out))
-	return on, exempt, nil
+	return string(out), nil
 }
 
 // parsePenalties reads the output of 'sshd -T'.

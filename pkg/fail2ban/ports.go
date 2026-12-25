@@ -91,19 +91,21 @@ func portText(port string) string {
 
 var portLine = regexp.MustCompile(`(?m)^port = (.*)$`)
 
-// uneditedPort returns the port setting of a jail that is exactly as
-// sshtun-user v0.3.8 or later wrote it.
-func uneditedPort(content string) (string, bool) {
+// unedited returns the port setting of a jail that is exactly as sshtun-user
+// v0.3.8 or later wrote it, and whether it has the PAM jail.
+func unedited(content string) (port string, pam, ok bool) {
 	m := portLine.FindStringSubmatch(content)
 	if m == nil {
-		return "", false
+		return "", false, false
 	}
 	for _, journal := range []bool{false, true} {
 		for _, banaction := range []string{"", "nftables-multiport", "iptables-multiport"} {
-			if content == jail(m[1], journal, banaction) {
-				return m[1], true
+			for _, pam := range []bool{false, true} {
+				if content == (jailConfig{m[1], journal, banaction}).text(pam) {
+					return m[1], pam, true
+				}
 			}
 		}
 	}
-	return "", false
+	return "", false, false
 }
