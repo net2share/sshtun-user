@@ -355,7 +355,30 @@ func deleteUserInteractive() error {
 	return nil
 }
 
+// Seams for tests.
+var (
+	runConfirm = tui.RunConfirm
+	configure  = configureServer
+)
+
+// configureInteractive asks first: it is the first entry of a new server's
+// menu, so Enter pressed once too often on the way here must not change sshd.
 func configureInteractive(osInfo *osdetect.OSInfo) error {
+	yes, err := runConfirm(tui.ConfirmConfig{
+		Title: "Configure sshd?",
+		Description: "For tunnel users. It hardens every SSH login, also yours: 3 tries at most, so an SSH agent with more keys can fail, and no agent or X11 forwarding. " +
+			"fail2ban, if installed, bans failed logins.",
+	})
+	if err != nil {
+		return err
+	}
+	if !yes {
+		return ErrCancelled
+	}
+	return configure(osInfo)
+}
+
+func configureServer(osInfo *osdetect.OSInfo) error {
 	fmt.Println()
 	tui.PrintInfo("Applying sshd hardening configuration...")
 
