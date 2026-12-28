@@ -32,9 +32,9 @@ func GeneratePassword() (string, error) {
 // maxPasswordLen is the longest password sshd accepts at login.
 const maxPasswordLen = 1024
 
-// checkPassword refuses what chpasswd would not read as one password: it
+// CheckPassword refuses what chpasswd would not read as one password: it
 // takes a line for each user, so a line break could set another user's.
-func checkPassword(password string) error {
+func CheckPassword(password string) error {
 	switch {
 	case password == "":
 		return errors.New("the password is empty")
@@ -49,7 +49,7 @@ func checkPassword(password string) error {
 // SetPassword sets the password for a user using chpasswd.
 func SetPassword(username, password string) error {
 	password = strings.TrimSuffix(password, "\n")
-	if err := checkPassword(password); err != nil {
+	if err := CheckPassword(password); err != nil {
 		return err
 	}
 	cmd := exec.Command("chpasswd")

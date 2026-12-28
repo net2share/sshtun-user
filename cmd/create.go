@@ -101,25 +101,13 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 			return fmt.Errorf("user '%s' already exists. Use 'sshtun-user update %s' to modify", username, username)
 		}
 	} else {
-		for {
-			value, ok, err := tui.RunInput(tui.InputConfig{
-				Title:       "Username",
-				Description: "Enter username for tunnel user",
-			})
-			if err != nil {
-				return err
-			}
-			if !ok || value == "" {
-				return fmt.Errorf("username required")
-			}
-
-			// Validate
-			if tunneluser.Exists(value) {
-				tui.PrintError(fmt.Sprintf("user '%s' already exists", value))
-				continue
-			}
-			username = value
-			break
+		var err error
+		username, err = menu.PromptUsername()
+		if errors.Is(err, menu.ErrCancelled) {
+			return fmt.Errorf("username required")
+		}
+		if err != nil {
+			return err
 		}
 	}
 
@@ -140,6 +128,7 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 	cfg := &tunneluser.Config{
 		Username: username,
 	}
+	generated := false
 
 	if authMode == "key" {
 		cfg.AuthMode = tunneluser.AuthModeKey
@@ -153,14 +142,13 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 		cfg.PublicKey = publicKey
 	} else {
 		cfg.AuthMode = tunneluser.AuthModePassword
-		password, err := menu.PromptPassword(username)
+		cfg.Password, generated, err = menu.PromptPassword(username)
 		if errors.Is(err, menu.ErrCancelled) {
 			return fmt.Errorf("password input cancelled")
 		}
 		if err != nil {
 			return err
 		}
-		cfg.Password = password
 	}
 
 	// Only prompt for fail2ban if not explicitly disabled and not already installed
@@ -185,6 +173,9 @@ func runCreateInteractive(args []string, osInfo *osdetect.OSInfo) error {
 
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
+	if generated {
+		menu.PrintGenerated(cfg.Password)
+	}
 	menu.PrintClientUsage(username, cfg.AuthMode)
 	return nil
 }

@@ -4,6 +4,7 @@ package menu
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/net2share/go-corelib/tui"
@@ -118,25 +119,9 @@ func handleChoice(choice string, osInfo *osdetect.OSInfo) error {
 }
 
 func createUserInteractive() error {
-	var username string
-	for {
-		value, ok, err := tui.RunInput(tui.InputConfig{
-			Title:       "Username",
-			Description: "Enter username for tunnel user",
-		})
-		if err != nil {
-			return err
-		}
-		if !ok || value == "" {
-			return ErrCancelled
-		}
-
-		if tunneluser.Exists(value) {
-			tui.PrintError(fmt.Sprintf("user '%s' already exists", value))
-			continue
-		}
-		username = value
-		break
+	username, err := PromptUsername()
+	if err != nil {
+		return err
 	}
 
 	authMode, err := tui.RunMenu(tui.MenuConfig{
@@ -156,6 +141,7 @@ func createUserInteractive() error {
 	cfg := &tunneluser.Config{
 		Username: username,
 	}
+	generated := false
 
 	if authMode == "key" {
 		cfg.AuthMode = tunneluser.AuthModeKey
@@ -166,11 +152,10 @@ func createUserInteractive() error {
 		cfg.PublicKey = publicKey
 	} else {
 		cfg.AuthMode = tunneluser.AuthModePassword
-		password, err := PromptPassword(username)
+		cfg.Password, generated, err = PromptPassword(username)
 		if err != nil {
 			return err
 		}
-		cfg.Password = password
 	}
 
 	if err := tunneluser.Create(cfg); err != nil {
@@ -179,6 +164,9 @@ func createUserInteractive() error {
 
 	fmt.Println()
 	tui.PrintSuccess(fmt.Sprintf("User '%s' created successfully!", username))
+	if generated {
+		PrintGenerated(cfg.Password)
+	}
 	PrintClientUsage(username, cfg.AuthMode)
 	return nil
 }
@@ -219,10 +207,9 @@ func updateUserInteractive() error {
 }
 
 func showUpdateUserMenu(username string, currentMode tunneluser.AuthMode) error {
-	fmt.Printf("\nUpdating user '%s' (current auth: %s)\n", username, currentMode)
-
 	choice, err := tui.RunMenu(tui.MenuConfig{
-		Title: "What would you like to update?",
+		Title:       fmt.Sprintf("Update '%s'", username),
+		Description: fmt.Sprintf("Logs in with: %s", currentMode),
 		Options: []tui.MenuOption{
 			{Label: "Back", Value: "back"},
 			{Label: "Change password (switch to password auth if needed)", Value: "password"},
@@ -244,13 +231,16 @@ func showUpdateUserMenu(username string, currentMode tunneluser.AuthMode) error 
 }
 
 func updateUserPassword(username string, currentMode tunneluser.AuthMode) error {
-	password, err := PromptPassword(username)
+	password, generated, err := PromptPassword(username)
 	if err != nil {
 		return err
 	}
 
 	if err := tunneluser.SetPassword(username, password); err != nil {
 		return fmt.Errorf("failed to set password: %w", err)
+	}
+	if generated {
+		PrintGenerated(password)
 	}
 
 	if !tunneluser.HasOnlyMode(username, tunneluser.AuthModePassword) {
@@ -400,14 +390,16 @@ func configureInteractive(osInfo *osdetect.OSInfo) error {
 }
 
 func uninstallInteractive() error {
-	for {
+	for first := true; ; first = false {
 		configured := sshdconfig.IsConfigured()
 		users, _ := tunneluser.List()
 		hasUsers := len(users) > 0
 
 		options := buildUninstallOptions(configured, hasUsers)
 		if len(options) == 1 {
-			tui.PrintInfo("Nothing to uninstall.")
+			if first {
+				_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "Nothing to uninstall."})
+			}
 			return ErrCancelled
 		}
 
@@ -473,14 +465,7 @@ func uninstallUsers() error {
 		return nil
 	}
 
-	fmt.Println("\nThe following users will be deleted:")
-	for _, user := range users {
-		fmt.Printf("  - %s (%s)\n", user.Username, user.AuthMode)
-	}
-
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
-		Title: fmt.Sprintf("Delete all %d tunnel users?", len(users)),
-	})
+	confirm, err := tui.RunConfirm(usersQuestion(users))
 	if err != nil {
 		return err
 	}
@@ -513,15 +498,7 @@ func uninstallConfig() error {
 		return fmt.Errorf("cannot remove configuration: tunnel users still exist. Delete users first")
 	}
 
-	fmt.Println("\nThis will remove:")
-	fmt.Println("  - Tunnel groups (sshtunnel-password, sshtunnel-key)")
-	fmt.Println("  - sshd hardening configuration files")
-	fmt.Println("  - The fail2ban jail, so SSH logins it covers are no longer banned")
-	fmt.Println("  - Authorized keys directory (if empty)")
-
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
-		Title: "Remove all configuration?",
-	})
+	confirm, err := tui.RunConfirm(configQuestion())
 	if err != nil {
 		return err
 	}
@@ -570,21 +547,7 @@ func uninstallAll() error {
 	users, _ := tunneluser.List()
 	configured := sshdconfig.IsConfigured()
 
-	fmt.Println()
-	tui.PrintWarning("This will completely remove sshtun-user configuration:")
-	if len(users) > 0 {
-		fmt.Printf("  - Delete %d tunnel user(s)\n", len(users))
-	}
-	if configured {
-		fmt.Println("  - Remove tunnel groups")
-		fmt.Println("  - Remove sshd hardening configuration")
-		fmt.Println("  - Remove the fail2ban jail, so SSH logins it covers are no longer banned")
-	}
-	fmt.Println("  - Clean up authorized keys and deny files")
-
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
-		Title: "Proceed with complete uninstall?",
-	})
+	confirm, err := tui.RunConfirm(allQuestion(users))
 	if err != nil {
 		return err
 	}
@@ -640,54 +603,58 @@ func uninstallAll() error {
 	return nil
 }
 
-func PromptPassword(username string) (string, error) {
-	password, ok, err := tui.RunInput(tui.InputConfig{
+// PromptUsername asks for the name of a new tunnel user.
+func PromptUsername() (string, error) {
+	username, err := ask(tui.InputConfig{
+		Title:       "Username",
+		Description: "Enter username for tunnel user",
+	}, true, checkUsername)
+	if err == nil && username == "" {
+		err = ErrCancelled
+	}
+	return username, err
+}
+
+// PromptPassword asks for a password. If the user leaves it empty, it generates
+// one, which PrintGenerated must show once it is set.
+func PromptPassword(username string) (password string, generated bool, err error) {
+	password, err = ask(tui.InputConfig{
 		Title:       "Password",
 		Description: fmt.Sprintf("Enter password for '%s' (leave empty to auto-generate)", username),
 		Password:    true,
-	})
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", ErrCancelled
-	}
-
-	if password == "" {
-		generated, err := tunneluser.GeneratePassword()
-		if err != nil {
-			return "", fmt.Errorf("failed to generate password: %w", err)
+	}, false, func(v string) error {
+		if v == "" {
+			return nil
 		}
-		password = generated
-		tui.PrintBox("Generated Password (save this now!)", []string{tui.Code(password)})
+		return tunneluser.CheckPassword(v)
+	})
+	if err != nil || password != "" {
+		return password, false, err
 	}
-
-	return password, nil
+	password, err = tunneluser.GeneratePassword()
+	if err != nil {
+		return "", false, fmt.Errorf("failed to generate password: %w", err)
+	}
+	return password, true, nil
 }
 
-func PromptPubkey(username string) (string, error) {
-	for {
-		key, ok, err := tui.RunInput(tui.InputConfig{
-			Title:       "SSH Public Key",
-			Description: fmt.Sprintf("Enter public key for '%s' (from ~/.ssh/id_ed25519.pub)", username),
-		})
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return "", ErrCancelled
-		}
+// PrintGenerated shows a generated password.
+func PrintGenerated(password string) {
+	tui.PrintBox("Generated Password (save this now!)", []string{tui.Code(password)})
+}
 
-		if key == "" {
-			tui.PrintError("public key is required for key-based auth")
-			continue
+// PromptPubkey asks for a public key.
+func PromptPubkey(username string) (string, error) {
+	key, err := ask(tui.InputConfig{
+		Title:       "SSH Public Key",
+		Description: fmt.Sprintf("Enter public key for '%s' (from ~/.ssh/id_ed25519.pub)", username),
+	}, false, func(v string) error {
+		if v = strings.TrimSpace(v); v == "" {
+			return errors.New("public key is required for key-based auth")
 		}
-		if err := tunneluser.ValidatePublicKey(key); err != nil {
-			tui.PrintError(fmt.Sprintf("invalid public key format: %v", err))
-			continue
-		}
-		return key, nil
-	}
+		return tunneluser.ValidatePublicKey(v)
+	})
+	return strings.TrimSpace(key), err
 }
 
 func PrintClientUsage(username string, authMode tunneluser.AuthMode) {

@@ -60,9 +60,9 @@ func Exists(username string) bool {
 	return err == nil
 }
 
-// checkNewUsername refuses names that are unsafe as a file name or a line in
+// CheckNewUsername refuses names that are unsafe as a file name or a line in
 // the files this package writes. useradd has its own, stricter rules.
-func checkNewUsername(name string) error {
+func CheckNewUsername(name string) error {
 	if name == "" {
 		return fmt.Errorf("username is required")
 	}
@@ -79,7 +79,7 @@ func checkNewUsername(name string) error {
 func Create(cfg *Config) error {
 	// Everything is checked before the user exists, rather than leaving one
 	// half-created.
-	if err := checkNewUsername(cfg.Username); err != nil {
+	if err := CheckNewUsername(cfg.Username); err != nil {
 		return err
 	}
 	if Exists(cfg.Username) && !IsTunnelUser(cfg.Username) {
@@ -89,7 +89,7 @@ func Create(cfg *Config) error {
 		if err := ValidatePublicKey(strings.TrimSpace(cfg.PublicKey)); err != nil {
 			return err
 		}
-	} else if err := checkPassword(strings.TrimSuffix(cfg.Password, "\n")); err != nil {
+	} else if err := CheckPassword(strings.TrimSuffix(cfg.Password, "\n")); err != nil {
 		return err
 	}
 

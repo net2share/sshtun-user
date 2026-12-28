@@ -11,12 +11,12 @@ import (
 
 func TestCheckNewUsername(t *testing.T) {
 	for _, name := range []string{"alice", "Bob_1", "a.b", "user-2", "x$"} {
-		if err := checkNewUsername(name); err != nil {
+		if err := CheckNewUsername(name); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
 	for _, name := range []string{"", "-x", ".", "..", ".x", "../../tmp/x", "a/b", "a:b", "a b", "a\nb", "a\x00"} {
-		if checkNewUsername(name) == nil {
+		if CheckNewUsername(name) == nil {
 			t.Errorf("%q accepted", name)
 		}
 	}
@@ -24,12 +24,12 @@ func TestCheckNewUsername(t *testing.T) {
 
 func TestCheckPassword(t *testing.T) {
 	for _, p := range []string{"simple", "with space:and;$ymbols", "\u067e\u0633\u0648\u0631\u062f", "tab\tinside", strings.Repeat("x", 1024)} {
-		if err := checkPassword(p); err != nil {
+		if err := CheckPassword(p); err != nil {
 			t.Errorf("%q: %v", p, err)
 		}
 	}
 	for _, p := range []string{"x\nroot:new", "x\r", "a\x00", "", strings.Repeat("x", 1025)} {
-		if checkPassword(p) == nil {
+		if CheckPassword(p) == nil {
 			t.Errorf("%q accepted", p)
 		}
 	}
