@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -125,6 +126,9 @@ func Delete(username string) error {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}
 
+	// Remove from deny files
+	removeFromDenyFiles(username)
+
 	// Remove SSH key file if it exists
 	authKeysFile := filepath.Join(AuthorizedKeysDir, username)
 	if _, err := os.Stat(authKeysFile); err == nil {
@@ -132,9 +136,6 @@ func Delete(username string) error {
 			return fmt.Errorf("failed to remove SSH key file: %w", err)
 		}
 	}
-
-	// Remove from deny files
-	removeFromDenyFiles(username)
 
 	return nil
 }
@@ -241,27 +242,18 @@ func isPrimaryGroup(username, groupName string) (bool, error) {
 	return u.Gid == g.Gid, nil
 }
 
-// removeFromDenyFiles removes a username from cron.deny and at.deny files.
+// removeFromDenyFiles removes a username from cron.deny and at.deny files. The
+// other lines stay as they are: they are the admin's.
 func removeFromDenyFiles(username string) {
-	for _, denyFile := range []string{"/etc/cron.deny", "/etc/at.deny"} {
+	for _, denyFile := range denyFiles {
 		data, err := os.ReadFile(denyFile)
 		if err != nil {
 			continue
 		}
-
-		lines := splitLines(string(data))
-		var newLines []string
-		for _, line := range lines {
-			if line != username {
-				newLines = append(newLines, line)
-			}
+		lines := strings.SplitAfter(string(data), "\n")
+		kept := slices.DeleteFunc(lines, func(line string) bool { return strings.TrimSuffix(line, "\n") == username })
+		if content := strings.Join(kept, ""); content != string(data) {
+			os.WriteFile(denyFile, []byte(content), 0644)
 		}
-
-		newContent := strings.Join(newLines, "\n")
-		if len(newLines) > 0 && !strings.HasSuffix(newContent, "\n") {
-			newContent += "\n"
-		}
-
-		os.WriteFile(denyFile, []byte(newContent), 0644)
 	}
 }

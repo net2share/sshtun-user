@@ -120,35 +120,3 @@ func CleanupAuthorizedKeysDir() error {
 
 	return nil
 }
-
-// CleanupDenyFiles removes all tunnel user entries from cron.deny and at.deny.
-// Since we can't know which entries we added, this removes entries for users
-// that no longer exist on the system.
-func CleanupDenyFiles() {
-	for _, denyFile := range []string{"/etc/cron.deny", "/etc/at.deny"} {
-		data, err := os.ReadFile(denyFile)
-		if err != nil {
-			continue
-		}
-
-		lines := splitLines(string(data))
-		var newLines []string
-		for _, line := range lines {
-			// Keep the line if it's empty or the user still exists
-			if line == "" || Exists(line) {
-				newLines = append(newLines, line)
-			}
-		}
-
-		// Only write back if we removed something
-		if len(newLines) < len(lines) {
-			content := ""
-			for _, line := range newLines {
-				if line != "" {
-					content += line + "\n"
-				}
-			}
-			os.WriteFile(denyFile, []byte(content), 0644)
-		}
-	}
-}

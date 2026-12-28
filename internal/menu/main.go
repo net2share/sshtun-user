@@ -508,7 +508,6 @@ func uninstallUsers() error {
 	}
 
 	tunneluser.CleanupAuthorizedKeysDir()
-	tunneluser.CleanupDenyFiles()
 
 	fmt.Println()
 	tui.PrintSuccess("All tunnel users deleted!")
@@ -557,9 +556,6 @@ func uninstallConfig() error {
 
 	fmt.Println("Cleaning up authorized_keys.d...")
 	tunneluser.CleanupAuthorizedKeysDir()
-
-	fmt.Println("Cleaning up cron.deny and at.deny...")
-	tunneluser.CleanupDenyFiles()
 
 	fmt.Println()
 	tui.PrintSuccess("Configuration removed!")
@@ -619,7 +615,6 @@ func uninstallAll() error {
 
 	fmt.Println("Cleaning up...")
 	tunneluser.CleanupAuthorizedKeysDir()
-	tunneluser.CleanupDenyFiles()
 
 	fmt.Println()
 	tui.PrintSuccess("Complete uninstall finished!")
