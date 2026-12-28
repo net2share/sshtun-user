@@ -101,7 +101,7 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 
 	switch choice {
 	case "password":
-		password, err := menu.PromptPassword(username)
+		password, generated, err := menu.PromptPassword(username)
 		if errors.Is(err, menu.ErrCancelled) {
 			return fmt.Errorf("password input cancelled")
 		}
@@ -110,6 +110,9 @@ func runUpdateInteractive(username string, currentMode tunneluser.AuthMode) erro
 		}
 		if err := tunneluser.SetPassword(username, password); err != nil {
 			return fmt.Errorf("failed to set password: %w", err)
+		}
+		if generated {
+			menu.PrintGenerated(password)
 		}
 		if !tunneluser.HasOnlyMode(username, tunneluser.AuthModePassword) {
 			if err := tunneluser.SwitchAuthMode(username, tunneluser.AuthModePassword); err != nil {
