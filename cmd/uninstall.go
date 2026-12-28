@@ -60,7 +60,6 @@ func uninstallUsersCLI() error {
 	}
 
 	tunneluser.CleanupAuthorizedKeysDir()
-	tunneluser.CleanupDenyFiles()
 
 	return err
 }
@@ -97,7 +96,6 @@ func uninstallConfigCLI() error {
 	}
 
 	tunneluser.CleanupAuthorizedKeysDir()
-	tunneluser.CleanupDenyFiles()
 
 	fmt.Println("Configuration removed.")
 	return nil
@@ -160,7 +158,6 @@ func uninstallAllCLI() error {
 
 	// Cleanup
 	tunneluser.CleanupAuthorizedKeysDir()
-	tunneluser.CleanupDenyFiles()
 
 	fmt.Println("Uninstall complete.")
 	return nil

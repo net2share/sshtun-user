@@ -149,9 +149,12 @@ func Create(cfg *Config) error {
 	return nil
 }
 
+// denyFiles list the users who may not use cron and at.
+var denyFiles = []string{"/etc/cron.deny", "/etc/at.deny"}
+
 // blockScheduledTasks adds the user to cron.deny and at.deny.
 func blockScheduledTasks(username string) {
-	for _, denyFile := range []string{"/etc/cron.deny", "/etc/at.deny"} {
+	for _, denyFile := range denyFiles {
 		// Try to create file if it doesn't exist
 		if _, err := os.Stat(denyFile); os.IsNotExist(err) {
 			if f, err := os.Create(denyFile); err == nil {
@@ -165,38 +168,18 @@ func blockScheduledTasks(username string) {
 			continue
 		}
 
-		// Check if username already exists in file
-		found := false
-		for _, line := range splitLines(string(data)) {
-			if line == username {
-				found = true
-				break
-			}
+		if slices.Contains(strings.Split(string(data), "\n"), username) {
+			continue
 		}
-
-		if !found {
-			f, err := os.OpenFile(denyFile, os.O_APPEND|os.O_WRONLY, 0644)
-			if err == nil {
-				f.WriteString(username + "\n")
-				f.Close()
-			}
+		line := username + "\n"
+		if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
+			line = "\n" + line // not onto the admin's last line
+		}
+		if f, err := os.OpenFile(denyFile, os.O_APPEND|os.O_WRONLY, 0644); err == nil {
+			f.WriteString(line)
+			f.Close()
 		}
 	}
-}
-
-func splitLines(s string) []string {
-	var lines []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			lines = append(lines, s[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		lines = append(lines, s[start:])
-	}
-	return lines
 }
 
 // SwitchAuthMode changes a user's authentication mode by moving it to the
