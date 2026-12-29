@@ -129,7 +129,7 @@ For key-based auth, add `-i <private_key>`.
 
 ### SSHD Hardening (`/etc/ssh/sshd_config.d/99-tunnel-*.conf`)
 
-- Modern crypto algorithms only (curve25519, chacha20-poly1305, aes256-gcm)
+- Modern crypto algorithms only: curve25519 and, where OpenSSH has them (8.9 and newer), post-quantum key exchanges; chacha20-poly1305, aes-gcm and aes-ctr. On RHEL and its relatives, the system's crypto policy decides instead
 - Connection rate limiting and keepalive
 - Disabled: X11 forwarding, agent forwarding, remote forwarding, PTY
 - ForceCommand prevents shell access
@@ -138,7 +138,8 @@ For key-based auth, add `-i <private_key>`.
 - On OpenSSH 9.8 and newer, logins from the server itself (`127.0.0.1`, `::1`) are exempt from login penalties (`99-tunnel-penalties.conf`)
 
 Upgrading with `install.sh` runs `configure --refresh`, and so do user changes and opening the menu. The refresh:
-- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password and base drop-ins are left as they are.
+- **Rewrites the key group's drop-in** (`99-tunnel-key.conf`) if an older version wrote it. Once rewritten, the file is yours to edit; removing its `# sshtun-user key config` line makes the next refresh rewrite it again. The password drop-in is left as it is.
+- **Lets sshd offer its post-quantum key exchanges**, if it has any: replaces the `KexAlgorithms` line that versions up to v0.3.13 wrote to the base drop-in (`99-tunnel-base.conf`). An edited line and the rest of the file are left as they are, and so is the line if a setting read earlier decides, such as the crypto policy of RHEL. To keep curve25519 alone, swap the two names in it: `KexAlgorithms curve25519-sha256@libssh.org,curve25519-sha256`.
 - **Adds the exemption from login penalties** if it is missing and you have not turned penalties off or set `PerSourcePenaltyExemptList` yourself.
 - **Adds the log setting for tunnel users** (`99-tunnel-log.conf`) if it is missing, and the fail2ban jail it needs. It does not add the log setting, and says so, where fail2ban would then miss their wrong passwords (you edited our jail, set something for `[sshtunnel]` or a default `ignorecommand` in another file, or use only a jail of your own), or where sshd does not use PAM. Sessions that are open are logged as before until they reconnect.
 - **Moves users** that older versions left in both groups to the group of their last mode switch.

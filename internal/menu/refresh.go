@@ -19,14 +19,14 @@ func WarnUncounted() {
 }
 
 // EnsureCurrent brings a configured server up to this version: the key
-// group's sshd drop-in, the exemption of loopback from login penalties, the
+// group's sshd drop-in, the key exchanges in the base drop-in, the exemption of loopback from login penalties, the
 // drop-in that keeps users' sites out of the log, and users that older
 // versions left in both tunnel groups when switching their mode. It runs before
 // users are created or changed, so a key user never depends on an outdated
 // drop-in. explicit (configure --refresh) also reloads sshd when nothing
 // changed, and says so when everything is current. sshd is reloaded only with
 // a valid config. It also repairs the broken fail2ban jail of older versions. A
-// failure there, with the exemption or with the log is an error only if
+// failure there, with the key exchanges, the exemption or the log is an error only if
 // explicit, as users can be managed without them. It does nothing on a server
 // that is not configured.
 func EnsureCurrent(explicit bool) error {
@@ -43,6 +43,16 @@ func EnsureCurrent(explicit bool) error {
 	} else {
 		if changed {
 			fmt.Printf("Updated %s\n", sshdconfig.KeyAuthConfig)
+		}
+		kex, err := sshdconfig.RefreshKex()
+		if err != nil && !explicit {
+			tui.PrintWarning("sshd: " + err.Error())
+		} else {
+			errs = append(errs, err)
+		}
+		if kex {
+			changed = true
+			fmt.Printf("Updated %s: sshd can now offer post-quantum key exchanges too\n", sshdconfig.BaseConfig)
 		}
 		exempted, note, err := sshdconfig.ExemptLoopback()
 		if err != nil && !explicit {
