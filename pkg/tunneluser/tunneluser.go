@@ -122,7 +122,7 @@ func Create(cfg *Config) error {
 			"--home-dir", "/nonexistent",
 			"--gid", userGroup,
 			"--password", noPassword,
-			"--comment", fmt.Sprintf("SSH tunnel only (%s)", cfg.AuthMode),
+			"--comment", fmt.Sprintf(accountComment+" (%s)", cfg.AuthMode),
 			cfg.Username,
 		)
 		if err := cmd.Run(); err != nil {
@@ -148,6 +148,9 @@ func Create(cfg *Config) error {
 	fmt.Printf("\nUser '%s' configured for tunnel-only access (%s auth)\n", cfg.Username, cfg.AuthMode)
 	return nil
 }
+
+// accountComment begins the comment of the accounts that Create makes.
+const accountComment = "SSH tunnel only"
 
 // denyFiles list the users who may not use cron and at.
 var denyFiles = []string{"/etc/cron.deny", "/etc/at.deny"}

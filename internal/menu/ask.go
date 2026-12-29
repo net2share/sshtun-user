@@ -78,10 +78,17 @@ const removesConfig = `• The sshd hardening, for every SSH login
 
 // The questions before something is deleted. They say what goes.
 
+func userQuestion(username string) tui.ConfirmConfig {
+	return tui.ConfirmConfig{
+		Title:       fmt.Sprintf("Delete user '%s'?", username),
+		Description: "Open connections of this user end.",
+	}
+}
+
 func usersQuestion(users []tunneluser.UserInfo) tui.ConfirmConfig {
 	return tui.ConfirmConfig{
 		Title:       fmt.Sprintf("Delete %s?", countUsers(users)),
-		Description: listUsers(users, 10),
+		Description: listUsers(users, 10) + "\nTheir open connections end.",
 	}
 }
 

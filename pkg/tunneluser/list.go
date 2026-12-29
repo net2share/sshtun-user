@@ -105,8 +105,8 @@ func IsTunnelUser(username string) bool {
 
 // Delete removes a tunnel user and cleans up all related files.
 // This includes:
-// - Removing user from tunnel groups
-// - Deleting the system user
+// - Ending the user's open connections
+// - Deleting the system user, which also takes it out of its groups
 // - Removing SSH key file from /etc/ssh/authorized_keys.d/<username>
 // - Removing from cron.deny and at.deny
 func Delete(username string) error {
@@ -115,15 +115,13 @@ func Delete(username string) error {
 		return fmt.Errorf("user '%s' is not a tunnel user", username)
 	}
 
-	// Remove from tunnel groups
-	for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
-		exec.Command("gpasswd", "-d", username, group).Run()
-	}
-
-	// Delete system user
-	cmd := exec.Command("userdel", username)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("failed to delete user: %w", err)
+	passwd, _ := exec.Command("getent", "passwd", username).Output()
+	if len(passwd) == 0 && !Exists(username) { // only the groups still name it
+		for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
+			exec.Command("gpasswd", "-d", username, group).Run()
+		}
+	} else if err := deleteAccount(username, string(passwd)); err != nil {
+		return err // still in its groups, which restrict it
 	}
 
 	// Remove from deny files

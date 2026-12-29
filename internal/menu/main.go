@@ -336,9 +336,7 @@ func deleteUserInteractive() error {
 		return ErrCancelled
 	}
 
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
-		Title: fmt.Sprintf("Delete user '%s'?", username),
-	})
+	confirm, err := tui.RunConfirm(userQuestion(username))
 	if err != nil {
 		return err
 	}
@@ -347,6 +345,7 @@ func deleteUserInteractive() error {
 		return ErrCancelled
 	}
 
+	defer tunneluser.OutliveConnection()()
 	if err := tunneluser.Delete(username); err != nil {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}
@@ -497,6 +496,7 @@ func uninstallUsers() error {
 		return ErrCancelled
 	}
 
+	defer tunneluser.OutliveConnection()()
 	fmt.Println()
 	deleted, err := tunneluser.DeleteAllUsers()
 	if len(deleted) > 0 {
@@ -575,6 +575,7 @@ func uninstallAll() error {
 		return ErrCancelled
 	}
 
+	defer tunneluser.OutliveConnection()()
 	fmt.Println()
 
 	if len(users) > 0 {
@@ -586,7 +587,10 @@ func uninstallAll() error {
 			}
 		}
 		if err != nil {
-			tui.PrintWarning("Some users could not be deleted: " + err.Error())
+			if stop := tunneluser.StopUninstall(err); stop != nil {
+				return stop
+			}
+			tui.PrintWarning(err.Error())
 		}
 	}
 

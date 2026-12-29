@@ -36,6 +36,7 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 		return cmd.Help()
 	}
 
+	tunneluser.OutliveConnection()
 	switch args[0] {
 	case "users":
 		return uninstallUsersCLI()
@@ -128,6 +129,9 @@ func uninstallAllCLI() error {
 			fmt.Printf("Deleted: %v\n", deleted)
 		}
 		if err != nil {
+			if stop := tunneluser.StopUninstall(err); stop != nil {
+				return stop
+			}
 			fmt.Printf("Warning: %v\n", err)
 		}
 	}
