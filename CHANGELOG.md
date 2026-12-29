@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.15](https://github.com/net2share/sshtun-user/compare/v0.3.14...v0.3.15) (2026-12-29)
+
+
+### Bug Fixes
+
+* delete only the users that sshtun-user created ([#44](https://github.com/net2share/sshtun-user/issues/44)) ([5ac0d22](https://github.com/net2share/sshtun-user/commit/5ac0d22c42889a564da5cdc05d9e57b353ab1637))
+
 ## [0.3.14](https://github.com/net2share/sshtun-user/compare/v0.3.13...v0.3.14) (2026-12-29)
 
 
