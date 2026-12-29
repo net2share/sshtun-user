@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.14](https://github.com/net2share/sshtun-user/compare/v0.3.13...v0.3.14) (2026-12-29)
+
+
+### Bug Fixes
+
+* **sshd:** do not lock everybody out when setting up in FIPS mode ([#43](https://github.com/net2share/sshtun-user/issues/43)) ([e9c1e26](https://github.com/net2share/sshtun-user/commit/e9c1e2607bd4ce3ba1c4ee50ae55a4825327fc7c))
+* **sshd:** offer post-quantum key exchanges ([#41](https://github.com/net2share/sshtun-user/issues/41)) ([65d321d](https://github.com/net2share/sshtun-user/commit/65d321d24d04c0d1974934322a10bc39e896a08c))
+
 ## [0.3.13](https://github.com/net2share/sshtun-user/compare/v0.3.12...v0.3.13) (2026-12-29)
 
 
