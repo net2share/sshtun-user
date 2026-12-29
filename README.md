@@ -129,7 +129,7 @@ For key-based auth, add `-i <private_key>`.
 
 ### SSHD Hardening (`/etc/ssh/sshd_config.d/99-tunnel-*.conf`)
 
-- Modern crypto algorithms only: curve25519 and, where OpenSSH has them (8.9 and newer), post-quantum key exchanges; chacha20-poly1305, aes-gcm and aes-ctr. On RHEL and its relatives, the system's crypto policy decides instead
+- Modern crypto algorithms only: curve25519 and, where OpenSSH has them (8.9 and newer), post-quantum key exchanges; chacha20-poly1305, aes-gcm and aes-ctr. On RHEL and its relatives, the system's crypto policy decides instead. If the server is in FIPS mode during setup, sshd keeps its own key exchanges, chacha20-poly1305 is left out, and `hmac-sha2-256` and `-512` are added. Before you switch a configured server to FIPS mode, take `KexAlgorithms` and chacha20-poly1305 out of `99-tunnel-base.conf`: with them, nobody may be able to log in
 - Connection rate limiting and keepalive
 - Disabled: X11 forwarding, agent forwarding, remote forwarding, PTY
 - ForceCommand prevents shell access

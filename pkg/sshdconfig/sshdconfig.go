@@ -166,8 +166,9 @@ func Configure() (err error) {
 		return fmt.Errorf("failed to create drop-in directory: %w", err)
 	}
 
+	fips := fipsMode()
 	for _, cfg := range []struct{ path, content string }{
-		{BaseConfig, baseConfigContent},
+		{BaseConfig, baseConfig(fips)},
 		{PasswordAuthConfig, passwordAuthConfigContent},
 		{KeyAuthConfig, keyAuthConfigContent},
 	} {
@@ -208,6 +209,9 @@ func Configure() (err error) {
 
 	fmt.Println("sshd hardening applied:")
 	fmt.Printf("  - Base config: %s\n", BaseConfig)
+	if fips {
+		fmt.Println("  - Base config is for FIPS mode: no KexAlgorithms, no chacha20")
+	}
 	fmt.Printf("  - Password auth: %s\n", PasswordAuthConfig)
 	fmt.Printf("  - Key auth: %s\n", KeyAuthConfig)
 	if exempted {

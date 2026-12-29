@@ -13,7 +13,7 @@ func fakeServer(t *testing.T, sshd, systemctl string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "log")
-	for _, path := range []*string{&MainConfig, &DropInDir, &BaseConfig, &PasswordAuthConfig, &KeyAuthConfig, &LogConfig, &PenaltyConfig} {
+	for _, path := range []*string{&MainConfig, &DropInDir, &BaseConfig, &PasswordAuthConfig, &KeyAuthConfig, &LogConfig, &PenaltyConfig, &fipsEnabled} {
 		old := *path
 		t.Cleanup(func() { *path = old })
 		*path = filepath.Join(dir, strings.TrimPrefix(old, "/etc/ssh"))
