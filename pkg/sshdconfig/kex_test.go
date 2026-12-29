@@ -97,7 +97,7 @@ func TestRefreshKex(t *testing.T) {
 func TestConfigureKex(t *testing.T) {
 	for name, tt := range map[string]struct{ then, want string }{
 		"Debian 13": {debian13, "KexAlgorithms -diffie-hellman-*,ecdh-*"},
-		"FIPS mode": {fips, "KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org"},
+		"no curve":  {fips, "KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kexServer(t, ours, tt.then, "")
