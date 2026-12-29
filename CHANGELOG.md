@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.13](https://github.com/net2share/sshtun-user/compare/v0.3.12...v0.3.13) (2026-12-29)
+
+
+### Bug Fixes
+
+* ask in the menu before configuring sshd ([#37](https://github.com/net2share/sshtun-user/issues/37)) ([1677154](https://github.com/net2share/sshtun-user/commit/16771547d0d9cc25774ab8db0b525840a332b4d4))
+* delete tunnel users who are connected ([#39](https://github.com/net2share/sshtun-user/issues/39)) ([477a259](https://github.com/net2share/sshtun-user/commit/477a259521ac92363995ff0ed8de47203d254881))
+* keep other lines in cron.deny and at.deny ([#38](https://github.com/net2share/sshtun-user/issues/38)) ([23bc494](https://github.com/net2share/sshtun-user/commit/23bc494d6b1b1541deb6f77e8095d61da822ad88))
+* **menu:** fit the menu on small terminals ([#40](https://github.com/net2share/sshtun-user/issues/40)) ([a69ab0a](https://github.com/net2share/sshtun-user/commit/a69ab0ac6f910171d9587540bf94ccbe9488d8d6))
+* show errors in the form and say what a deletion removes ([#35](https://github.com/net2share/sshtun-user/issues/35)) ([c5e830d](https://github.com/net2share/sshtun-user/commit/c5e830dd8840a0b0b9208feadbe7a0d65c4f65eb))
+
 ## [0.3.12](https://github.com/net2share/sshtun-user/compare/v0.3.11...v0.3.12) (2026-12-25)
 
 
