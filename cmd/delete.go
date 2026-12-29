@@ -31,6 +31,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("user '%s' is not a tunnel user", username)
 	}
 
+	tunneluser.OutliveConnection()
 	if err := tunneluser.Delete(username); err != nil {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}

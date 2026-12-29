@@ -65,7 +65,7 @@ sudo sshtun-user update myuser
 # List all tunnel users
 sudo sshtun-user list          # without a terminal: one "name<TAB>mode" line per user
 
-# Delete a tunnel user
+# Delete a tunnel user (ends its open connections)
 sudo sshtun-user delete myuser
 
 # Uninstall - delete all users

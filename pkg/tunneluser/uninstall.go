@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // DeleteAllUsers deletes all tunnel users (members of tunnel groups).
@@ -31,10 +32,20 @@ func DeleteAllUsers() ([]string, error) {
 	}
 
 	if len(errors) > 0 {
-		return deleted, fmt.Errorf("some users could not be deleted: %v", errors)
+		return deleted, fmt.Errorf("some users could not be deleted:\n%s", strings.Join(errors, "\n"))
 	}
 
 	return deleted, nil
+}
+
+// StopUninstall returns why a complete uninstall must stop after DeleteAllUsers
+// failed, or nil if no user is left: without the sshd configuration, those that
+// are left could log in unrestricted.
+func StopUninstall(err error) error {
+	if left, _ := GroupsHaveUsers(); !left {
+		return nil
+	}
+	return fmt.Errorf("%w\nThe sshd configuration stays, because it restricts the users that are left", err)
 }
 
 // GroupsHaveUsers checks if the tunnel groups have any members.
