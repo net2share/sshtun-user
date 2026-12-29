@@ -59,6 +59,9 @@ func uninstallUsersCLI() error {
 	if len(deleted) > 0 {
 		fmt.Printf("Deleted users: %v\n", deleted)
 	}
+	if foreign := tunneluser.Foreign(users); len(foreign) > 0 {
+		fmt.Println(tunneluser.KeptText(foreign))
+	}
 
 	tunneluser.CleanupAuthorizedKeysDir()
 
@@ -72,6 +75,10 @@ func uninstallConfigCLI() error {
 
 	hasUsers, _ := tunneluser.GroupsHaveUsers()
 	if hasUsers {
+		users, _ := tunneluser.List()
+		if err := tunneluser.CheckUninstall(users); err != nil {
+			return err
+		}
 		return fmt.Errorf("cannot remove configuration: tunnel users still exist. Run 'sshtun-user uninstall users' first")
 	}
 
@@ -119,6 +126,10 @@ func uninstallAllCLI() error {
 	// If only users exist (no config), use 'uninstall users' instead
 	if !configured && hasUsers {
 		return fmt.Errorf("sshd is not configured. Use 'sshtun-user uninstall users' instead")
+	}
+
+	if err := tunneluser.CheckUninstall(users); err != nil {
+		return err
 	}
 
 	// Delete all users

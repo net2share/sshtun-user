@@ -119,7 +119,7 @@ func Create(cfg *Config) error {
 			"--system",
 			"--shell", "/usr/sbin/nologin",
 			"--no-create-home",
-			"--home-dir", "/nonexistent",
+			"--home-dir", noHome,
 			"--gid", userGroup,
 			"--password", noPassword,
 			"--comment", fmt.Sprintf(accountComment+" (%s)", cfg.AuthMode),
@@ -149,8 +149,12 @@ func Create(cfg *Config) error {
 	return nil
 }
 
-// accountComment begins the comment of the accounts that Create makes.
-const accountComment = "SSH tunnel only"
+// The accounts that Create makes have a comment that begins like this, and
+// this home directory.
+const (
+	accountComment = "SSH tunnel only"
+	noHome         = "/nonexistent"
+)
 
 // denyFiles list the users who may not use cron and at.
 var denyFiles = []string{"/etc/cron.deny", "/etc/at.deny"}

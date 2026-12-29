@@ -87,11 +87,13 @@ func TestDeleteQuestions(t *testing.T) {
 		q           tui.ConfirmConfig
 		title, text string
 	}{
-		"a user":     {userQuestion("a"), "Delete user 'a'?", "Open connections of this user end."},
-		"one user":   {usersQuestion(users[:1]), "Delete 1 tunnel user?", "a\nTheir open connections end."},
-		"many users": {usersQuestion(users), "Delete 12 tunnel users?", "a, b, c, d, e, f, g, h, i, j, and 2 more\nTheir open connections end."},
-		"config":     {configQuestion(), "Remove all configuration?", removesConfig},
-		"all":        {allQuestion(users), "Uninstall completely?", "• 12 tunnel users: a, b, c, and 9 more\n" + removesConfig},
+		"a user":      {userQuestion("a", false), "Delete user 'a'?", "Open connections of this user end."},
+		"own account": {userQuestion("a", true), "Delete user 'a'?", "sshtun-user did not create this account.\nAll of it is deleted, not only its tunnel access."},
+		"one user":    {usersQuestion(users[:1], nil), "Delete 1 tunnel user?", "a\nTheir open connections end."},
+		"some stay":   {usersQuestion(users[:1], []string{"admin", "www"}), "Delete 1 tunnel user?", "a\nTheir open connections end.\nNot created by sshtun-user, so they stay: admin, www"},
+		"many users":  {usersQuestion(users, nil), "Delete 12 tunnel users?", "a, b, c, d, e, f, g, h, i, j, and 2 more\nTheir open connections end."},
+		"config":      {configQuestion(), "Remove all configuration?", removesConfig},
+		"all":         {allQuestion(users), "Uninstall completely?", "• 12 tunnel users: a, b, c, and 9 more\n" + removesConfig},
 	} {
 		if tt.q.Title != tt.title || tt.q.Description != tt.text || tt.q.Default {
 			t.Errorf("%s: %+v", name, tt.q)

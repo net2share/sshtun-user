@@ -4,6 +4,7 @@ package menu
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/net2share/go-corelib/osdetect"
@@ -336,7 +337,7 @@ func deleteUserInteractive() error {
 		return ErrCancelled
 	}
 
-	confirm, err := tui.RunConfirm(userQuestion(username))
+	confirm, err := tui.RunConfirm(userQuestion(username, len(tunneluser.Foreign([]tunneluser.UserInfo{{Username: username}})) > 0))
 	if err != nil {
 		return err
 	}
@@ -487,7 +488,13 @@ func uninstallUsers() error {
 		return nil
 	}
 
-	confirm, err := tui.RunConfirm(usersQuestion(users))
+	foreign := tunneluser.Foreign(users)
+	users = slices.DeleteFunc(users, func(u tunneluser.UserInfo) bool { return slices.Contains(foreign, u.Username) })
+	if len(users) == 0 {
+		return errors.New(tunneluser.KeptText(foreign))
+	}
+
+	confirm, err := tui.RunConfirm(usersQuestion(users, foreign))
 	if err != nil {
 		return err
 	}
@@ -510,6 +517,10 @@ func uninstallUsers() error {
 	tunneluser.CleanupAuthorizedKeysDir()
 
 	fmt.Println()
+	if len(foreign) > 0 {
+		tui.PrintInfo(tunneluser.KeptText(foreign))
+		return nil
+	}
 	tui.PrintSuccess("All tunnel users deleted!")
 	return nil
 }
@@ -517,6 +528,10 @@ func uninstallUsers() error {
 func uninstallConfig() error {
 	hasUsers, _ := tunneluser.GroupsHaveUsers()
 	if hasUsers {
+		users, _ := tunneluser.List()
+		if err := tunneluser.CheckUninstall(users); err != nil {
+			return err
+		}
 		return fmt.Errorf("cannot remove configuration: tunnel users still exist. Delete users first")
 	}
 
@@ -565,6 +580,9 @@ func uninstallConfig() error {
 func uninstallAll() error {
 	users, _ := tunneluser.List()
 	configured := sshdconfig.IsConfigured()
+	if err := tunneluser.CheckUninstall(users); err != nil {
+		return err
+	}
 
 	confirm, err := tui.RunConfirm(allQuestion(users))
 	if err != nil {

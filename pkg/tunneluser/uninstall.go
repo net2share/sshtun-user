@@ -4,14 +4,69 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// DeleteAllUsers deletes all tunnel users (members of tunnel groups).
-// Returns the list of deleted usernames and any error.
+// Seams for tests.
+var (
+	listAll    = List
+	deleteOne  = Delete
+	passwdLine = func(username string) string {
+		line, _ := exec.Command("getent", "passwd", username).Output()
+		return strings.TrimSpace(string(line))
+	}
+	tunnelGIDs = func() (gids []string) {
+		for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
+			if g, err := user.LookupGroup(group); err == nil {
+				gids = append(gids, g.Gid)
+			}
+		}
+		return gids
+	}
+)
+
+// Foreign returns those of the tunnel users whose account Create did not make:
+// someone can have put their own account, or that of a service, in a tunnel
+// group. A name that only the groups still have is no account.
+func Foreign(users []UserInfo) []string {
+	var foreign []string
+	gids := tunnelGIDs()
+	for _, u := range users {
+		line := passwdLine(u.Username)
+		if line == "" && !Exists(u.Username) {
+			continue
+		}
+		if !madeByCreate(line, gids) {
+			foreign = append(foreign, u.Username)
+		}
+	}
+	return foreign
+}
+
+// madeByCreate reports whether an account, by its line in passwd, is one that
+// Create made, in any version. The comment may have been changed since.
+func madeByCreate(line string, tunnelGIDs []string) bool {
+	f := strings.Split(line, ":")
+	return len(f) == 7 && (strings.HasPrefix(f[4], accountComment) || f[5] == noHome && slices.Contains(tunnelGIDs, f[3]))
+}
+
+// howToKeep says what to do with accounts that Create did not make.
+const howToKeep = "Take them out of the groups " + GroupPasswordAuth + " and " + GroupKeyAuth + " to end their tunnel access, or delete one with all it has: 'sshtun-user delete NAME'"
+
+// KeptText says why the accounts that Foreign returned are not deleted, and
+// what to do.
+func KeptText(foreign []string) string {
+	return fmt.Sprintf("Not deleted, because sshtun-user did not create them: %s. %s", strings.Join(foreign, ", "), howToKeep)
+}
+
+// DeleteAllUsers deletes the tunnel users (members of tunnel groups), except
+// those that Foreign returns. Returns the list of deleted usernames and any
+// error.
 func DeleteAllUsers() ([]string, error) {
-	users, err := List()
+	users, err := listAll()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list users: %w", err)
 	}
@@ -21,21 +76,36 @@ func DeleteAllUsers() ([]string, error) {
 	}
 
 	var deleted []string
-	var errors []string
+	var failed []string
 
-	for _, user := range users {
-		if err := Delete(user.Username); err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", user.Username, err))
+	foreign := Foreign(users)
+	for _, u := range users {
+		if slices.Contains(foreign, u.Username) {
+			continue
+		}
+		if err := deleteOne(u.Username); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", u.Username, err))
 		} else {
-			deleted = append(deleted, user.Username)
+			deleted = append(deleted, u.Username)
 		}
 	}
 
-	if len(errors) > 0 {
-		return deleted, fmt.Errorf("some users could not be deleted:\n%s", strings.Join(errors, "\n"))
+	if len(failed) > 0 {
+		return deleted, fmt.Errorf("some users could not be deleted:\n%s", strings.Join(failed, "\n"))
 	}
 
 	return deleted, nil
+}
+
+// CheckUninstall refuses to remove the configuration, before anything changed,
+// while other accounts are in the tunnel groups: the sshd configuration that
+// restricts them would go, and so give them more access than they have.
+func CheckUninstall(users []UserInfo) error {
+	foreign := Foreign(users)
+	if len(foreign) == 0 {
+		return nil
+	}
+	return fmt.Errorf("sshtun-user did not create these members of the tunnel groups: %s. The uninstall would end their restrictions, so nothing was changed. %s", strings.Join(foreign, ", "), howToKeep)
 }
 
 // StopUninstall returns why a complete uninstall must stop after DeleteAllUsers
