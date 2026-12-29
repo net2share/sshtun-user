@@ -208,6 +208,8 @@ sudo sshtun-user uninstall all
 
 Or use the interactive menu for guided uninstall with confirmation prompts.
 
+Only accounts that sshtun-user created are deleted this way. If you put another account in a tunnel group, such as your own, `uninstall users` leaves it alone, and `uninstall all` stops before it changes anything: take the account out of the group first (`gpasswd -d NAME sshtunnel-key`, or `usermod -g OTHER_GROUP NAME` if it is the account's primary group).
+
 ## What Tunnel Users Can Reach
 
 Local forwarding (`-L`, `-D`) reaches everything the server itself can reach, including services on its own `127.0.0.1` and private network. Give those services a login, or block the tunnel groups with a firewall rule. For example, for a service on port 8080:

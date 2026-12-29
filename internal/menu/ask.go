@@ -78,18 +78,22 @@ const removesConfig = `• The sshd hardening, for every SSH login
 
 // The questions before something is deleted. They say what goes.
 
-func userQuestion(username string) tui.ConfirmConfig {
-	return tui.ConfirmConfig{
-		Title:       fmt.Sprintf("Delete user '%s'?", username),
-		Description: "Open connections of this user end.",
+func userQuestion(username string, foreign bool) tui.ConfirmConfig {
+	text := "Open connections of this user end."
+	if foreign {
+		text = "sshtun-user did not create this account.\nAll of it is deleted, not only its tunnel access."
 	}
+	return tui.ConfirmConfig{Title: fmt.Sprintf("Delete user '%s'?", username), Description: text}
 }
 
-func usersQuestion(users []tunneluser.UserInfo) tui.ConfirmConfig {
-	return tui.ConfirmConfig{
-		Title:       fmt.Sprintf("Delete %s?", countUsers(users)),
-		Description: listUsers(users, 10) + "\nTheir open connections end.",
+// usersQuestion asks about the users that will be deleted, and names the
+// accounts that stay.
+func usersQuestion(users []tunneluser.UserInfo, foreign []string) tui.ConfirmConfig {
+	text := listUsers(users, 10) + "\nTheir open connections end."
+	if len(foreign) > 0 {
+		text += "\nNot created by sshtun-user, so they stay: " + strings.Join(foreign, ", ")
 	}
+	return tui.ConfirmConfig{Title: fmt.Sprintf("Delete %s?", countUsers(users)), Description: text}
 }
 
 func configQuestion() tui.ConfirmConfig {
