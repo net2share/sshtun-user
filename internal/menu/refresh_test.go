@@ -143,3 +143,62 @@ func TestRefreshLog(t *testing.T) {
 		})
 	}
 }
+
+// A server that an older version configured gets the new key exchanges, and sshd
+// reads them at once.
+func TestRefreshKex(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []*string{&sshdconfig.MainConfig, &sshdconfig.DropInDir, &sshdconfig.BaseConfig, &sshdconfig.PasswordAuthConfig, &sshdconfig.KeyAuthConfig, &sshdconfig.LogConfig, &sshdconfig.PenaltyConfig, &fail2ban.JailConfigPath} {
+		old := *path
+		t.Cleanup(func() { *path = old })
+		*path = filepath.Join(dir, old)
+	}
+	log := filepath.Join(dir, "log")
+	for path, content := range map[string]string{
+		sshdconfig.BaseConfig:               "",
+		sshdconfig.LogConfig:                "# mine\n",
+		filepath.Join(dir, "bin/sshd"):      "#!/bin/sh\n[ $1 = -t ] && [ -e " + dir + "/broken ] && exit 1\ncase \"$*\" in *-diffie*) echo kexalgorithms mlkem768x25519-sha256,curve25519-sha256;; *) echo kexalgorithms curve25519-sha256,curve25519-sha256@libssh.org;; esac\n",
+		filepath.Join(dir, "bin/systemctl"): "#!/bin/sh\necho \"$*\" >> " + log + "\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", filepath.Join(dir, "bin"))
+	refresh := func(explicit bool) (out string, reloaded bool, err error) {
+		before, _ := os.ReadFile(log)
+		out = output(t, func() { err = EnsureCurrent(explicit) })
+		after, _ := os.ReadFile(log)
+		return out, strings.Contains(string(after[len(before):]), "reload "), err
+	}
+	if _, _, err := refresh(false); err != nil { // writes the key group's drop-in
+		t.Fatal(err)
+	}
+	const old = "KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org\n"
+	write := func(path string) {
+		if err := os.WriteFile(path, []byte(old), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(sshdconfig.BaseConfig)
+	if out, reloaded, err := refresh(false); err != nil || !reloaded || !strings.Contains(out, "post-quantum") {
+		t.Errorf("reloaded %v, error %v:\n%s", reloaded, err, out)
+	}
+	if out, reloaded, err := refresh(false); err != nil || reloaded || out != "" {
+		t.Errorf("second time: reloaded %v, error %v:\n%s", reloaded, err, out)
+	}
+
+	// If sshd refuses its config, users can still be managed.
+	write(sshdconfig.BaseConfig)
+	write(filepath.Join(dir, "broken"))
+	if out, reloaded, err := refresh(false); err != nil || reloaded || !strings.Contains(out, "invalid sshd config") {
+		t.Errorf("broken: reloaded %v, error %v:\n%s", reloaded, err, out)
+	}
+	if _, _, err := refresh(true); err == nil {
+		t.Error("broken, explicit: no error")
+	}
+}

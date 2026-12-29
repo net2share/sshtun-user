@@ -177,11 +177,14 @@ func loginPenalties() (on bool, exempt string, err error) {
 }
 
 // effectiveConfig returns the output of 'sshd -T'.
-func effectiveConfig() (string, error) {
+func effectiveConfig(options ...string) (string, error) {
 	// A Match block may need the details of a connection; any will do for the
 	// settings read here, which it cannot change.
-	out, err := exec.Command(sshdPath(), "-T", "-f", MainConfig,
-		"-C", "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22").Output()
+	args := []string{"-T", "-f", MainConfig, "-C", "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22"}
+	for _, option := range options {
+		args = append(args, "-o", option)
+	}
+	out, err := exec.Command(sshdPath(), args...).Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
