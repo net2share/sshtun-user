@@ -184,15 +184,11 @@ func effectiveConfig(options ...string) (string, error) {
 	for _, option := range options {
 		args = append(args, "-o", option)
 	}
-	out, err := exec.Command(sshdPath(), args...).Output()
+	out, err := runSSHD(args...)
 	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
-		}
 		return "", fmt.Errorf("cannot read sshd's config: %w", err)
 	}
-	return string(out), nil
+	return out, nil
 }
 
 // parsePenalties reads the output of 'sshd -T'.
