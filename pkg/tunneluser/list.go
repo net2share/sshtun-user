@@ -241,7 +241,8 @@ func isPrimaryGroup(username, groupName string) (bool, error) {
 }
 
 // removeFromDenyFiles removes a username from cron.deny and at.deny files. The
-// other lines stay as they are: they are the admin's.
+// other lines stay as they are: they are the admin's. A file that this package
+// created goes with the last user.
 func removeFromDenyFiles(username string) {
 	for _, denyFile := range denyFiles {
 		data, err := os.ReadFile(denyFile)
@@ -250,7 +251,11 @@ func removeFromDenyFiles(username string) {
 		}
 		lines := strings.SplitAfter(string(data), "\n")
 		kept := slices.DeleteFunc(lines, func(line string) bool { return strings.TrimSuffix(line, "\n") == username })
-		if content := strings.Join(kept, ""); content != string(data) {
+		switch content := strings.Join(kept, ""); content {
+		case denyFileMarker:
+			os.Remove(denyFile)
+		case string(data):
+		default:
 			os.WriteFile(denyFile, []byte(content), 0644)
 		}
 	}
