@@ -163,7 +163,7 @@ Tunnel users are detected by their membership in these groups.
 
 ### Additional Restrictions
 
-- Users are added to `/etc/cron.deny` and `/etc/at.deny` to prevent scheduled tasks
+- Users are added to `/etc/cron.deny` and `/etc/at.deny` to prevent scheduled tasks. A missing file is created only where everybody may use cron without it (Debian, Ubuntu and their relatives), and deleted with the last user. Elsewhere, and for `at`, only root may schedule tasks without the file. If you install `at` or `cron` later, users created before are not in its deny file; without a shell, they cannot use it either
 - Users are created as system users with `/usr/sbin/nologin` shell
 
 ### fail2ban (`/etc/fail2ban/jail.d/sshtunnel.conf`)

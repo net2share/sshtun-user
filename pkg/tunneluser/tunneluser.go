@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -159,13 +160,28 @@ const (
 // denyFiles list the users who may not use cron and at.
 var denyFiles = []string{"/etc/cron.deny", "/etc/at.deny"}
 
+// debianVersion exists on Debian and its relatives. Only tests change it.
+var debianVersion = "/etc/debian_version"
+
+// denyFileMarker is the first line of a deny file that this package created. An
+// empty one without it is the admin's or the distribution's.
+const denyFileMarker = "# Created by sshtun-user, which deletes this file when no other line is left\n"
+
+// openWithout reports whether everybody may use cron or at if the deny file is
+// missing. That is so for Debian's cron. For at, and for cron elsewhere, only
+// root may, so a new file would let everybody else in. An at.deny of ours would
+// also stop a later installation of Debian's at package with a question.
+func openWithout(denyFile string) bool {
+	_, err := os.Stat(debianVersion)
+	return err == nil && filepath.Base(denyFile) == "cron.deny"
+}
+
 // blockScheduledTasks adds the user to cron.deny and at.deny.
 func blockScheduledTasks(username string) {
 	for _, denyFile := range denyFiles {
-		// Try to create file if it doesn't exist
-		if _, err := os.Stat(denyFile); os.IsNotExist(err) {
-			if f, err := os.Create(denyFile); err == nil {
-				f.Close()
+		if _, err := os.Stat(denyFile); os.IsNotExist(err) && openWithout(denyFile) {
+			if os.WriteFile(denyFile, []byte(denyFileMarker), 0644) == nil {
+				_ = os.Chmod(denyFile, 0644) // crontab reads it without root's rights, whatever the umask
 			}
 		}
 
