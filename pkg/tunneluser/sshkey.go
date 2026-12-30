@@ -90,6 +90,9 @@ func SetupSSHKey(username, publicKey string) error {
 	}
 
 	fmt.Printf("SSH public key configured at: %s\n", authKeysFile)
+	if warning := sshdconfig.KeyWarning(publicKey); warning != "" {
+		fmt.Printf("Warning: %s\n", warning)
+	}
 	return nil
 }
 

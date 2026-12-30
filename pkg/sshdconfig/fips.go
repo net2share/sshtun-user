@@ -13,6 +13,15 @@ func fipsMode() bool {
 	return err == nil && strings.TrimSpace(string(data)) == "1"
 }
 
+// KeyWarning says so if a user may not be able to log in with a public key: in
+// FIPS mode, sshd of RHEL refuses ed25519 keys.
+func KeyWarning(publicKey string) string {
+	if !strings.HasPrefix(publicKey, "ssh-ed25519 ") || !fipsMode() {
+		return ""
+	}
+	return "this server is in FIPS mode, where sshd may refuse ssh-ed25519 keys. If the login fails, use an ecdsa-sha2-nistp256 or RSA key"
+}
+
 // baseConfig returns the content of the base drop-in. In FIPS mode, sshd may not
 // be able to use curve25519 and chacha20 (RHEL 9 and 10), but offers them if the
 // config names them, and then nobody can log in: the connection ends during the
