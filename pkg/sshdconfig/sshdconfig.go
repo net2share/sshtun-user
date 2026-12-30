@@ -360,11 +360,33 @@ func Validate() error {
 
 // CheckConfig checks sshd's config with sshd -t.
 func CheckConfig() error {
-	output, err := exec.Command(sshdPath(), "-t", "-f", MainConfig).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("invalid sshd config: %s", strings.TrimSpace(string(output)))
+	if _, err := runSSHD("-t", "-f", MainConfig); err != nil {
+		return fmt.Errorf("invalid sshd config: %w", err)
 	}
 	return nil
+}
+
+// privsepDir is a directory that sshd of Debian and Ubuntu needs, also for its
+// checks. Only tests change it.
+var privsepDir = "/run/sshd"
+
+// runSSHD runs sshd for a check and returns its output. If privsepDir is
+// missing, it creates it: on Ubuntu 24.04 only sshd's service does, which
+// ssh.socket starts when somebody connects. Later versions do it at boot.
+func runSSHD(args ...string) (string, error) {
+	run := func() (string, error) {
+		out, err := exec.Command(sshdPath(), args...).Output()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
+		}
+		return string(out), err
+	}
+	out, err := run()
+	if err != nil && strings.Contains(err.Error(), "Missing privilege separation directory: "+privsepDir) && os.Mkdir(privsepDir, 0755) == nil {
+		return run()
+	}
+	return out, err
 }
 
 // sshServices are the names sshd's service may have.
