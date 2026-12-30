@@ -68,3 +68,43 @@ func TestConfigureFIPS(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyWarning(t *testing.T) {
+	defer func(old string) { fipsEnabled = old }(fipsEnabled)
+	fipsEnabled = filepath.Join(t.TempDir(), "fips")
+	for _, enabled := range []string{"0\n", "1\n"} {
+		if err := os.WriteFile(fipsEnabled, []byte(enabled), 0644); err != nil {
+			t.Fatal(err)
+		}
+		for key, refused := range map[string]bool{"ssh-ed25519 AAAA": true, "ssh-rsa AAAA": false, "ecdsa-sha2-nistp256 AAAA": false} {
+			if got := KeyWarning(key); (got != "") != (refused && enabled == "1\n") {
+				t.Errorf("FIPS mode %q, %s: %q", enabled, key, got)
+			}
+		}
+	}
+}
+
+// RHEL generates no ed25519 host key in FIPS mode, and its ssh-keygen refuses to.
+func TestEnsureHostKeys(t *testing.T) {
+	for enabled, want := range map[string]string{"0": "rsa ecdsa ed25519 ", "1": "rsa ecdsa "} {
+		t.Run(enabled, func(t *testing.T) {
+			fakeServer(t, "", "")
+			dir := filepath.Dir(MainConfig)
+			fipsEnabled = filepath.Join(dir, "fips")
+			for path, content := range map[string]string{
+				fipsEnabled:                             enabled + "\n",
+				filepath.Join(dir, "bin", "ssh-keygen"): "#!/bin/sh\nprintf '%s ' \"$2\" >> " + filepath.Join(dir, "types") + "\n",
+			} {
+				if err := os.WriteFile(path, []byte(content), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := EnsureHostKeys(); err != nil {
+				t.Error(err)
+			}
+			if got := content(filepath.Join(dir, "types")); got != want {
+				t.Errorf("generated %q, want %q", got, want)
+			}
+		})
+	}
+}

@@ -333,6 +333,9 @@ func writeAtomic(path string, data []byte) error {
 // EnsureHostKeys generates SSH host keys if they don't exist.
 func EnsureHostKeys() error {
 	for _, keyType := range []string{"rsa", "ecdsa", "ed25519"} {
+		if keyType == "ed25519" && fipsMode() {
+			continue // ssh-keygen may refuse it, and RHEL does not generate it either
+		}
 		path := filepath.Join(filepath.Dir(MainConfig), "ssh_host_"+keyType+"_key")
 		if _, err := os.Stat(path); os.IsNotExist(err) {
 			fmt.Printf("Generating %s host key...\n", keyType)
