@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const con1 = "con1:x:999:1002:SSH tunnel only (key):/nonexistent:/usr/sbin/nologin\n"
@@ -119,4 +120,86 @@ func TestDeleteAccountLeavesOthersRunning(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "used by process 10") || !strings.Contains(err.Error(), "not a tunnel-only account") || len(*signals) > 0 {
 		t.Errorf("error: %v, signals: %v", err, *signals)
 	}
+}
+
+// Without CAP_SYS_PTRACE, as in Docker and Podman, root cannot look at the root
+// directory of a user's processes.
+func TestProcessesOfWithoutPtrace(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read everything")
+	}
+	add := fakeProc(t)
+	locked := t.TempDir()
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	const mounts = "21 20 0:20 / / rw - overlay overlay rw\n"
+	for pid, p := range map[string]struct{ uids, title, mounts string }{
+		"self": {"0\t0\t0\t0", "sshtun-user", mounts},
+		"10":   {"999\t999\t999\t999", "sshd: con1", mounts},
+		"11":   {"0\t0\t0\t0", "sshd: con1 [priv]", mounts},
+		"20":   {"999\t999\t999\t999", "postgres", "31 30 0:30 / / rw - overlay overlay rw\n"}, // in another container
+		"21":   {"999\t999\t999\t999", "x", ""},                                                // in a chroot
+	} {
+		add(pid, filepath.Join(locked, "root"), p.uids, p.title)
+		if err := os.WriteFile(filepath.Join(procDir, pid, "mountinfo"), []byte(p.mounts), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := processesOf("999", "con1")
+	slices.Sort(got)
+	if !slices.Equal(got, []int{10, 11}) {
+		t.Errorf("got %v, want [10 11]", got)
+	}
+
+	// Two files that cannot be read are not the same mounts.
+	if err := os.WriteFile(filepath.Join(procDir, "self", "mountinfo"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := processesOf("999", "con1"); len(got) > 0 {
+		t.Errorf("without our own mounts: got %v, want none", got)
+	}
+}
+
+// In a container without CAP_KILL, the account is deleted, and what is left is
+// not kept secret.
+func TestDeleteAccountCannotEnd(t *testing.T) {
+	fakeProc(t)("10", "/", "999\t999\t999\t999", "sshd: con1")
+	fakeUserdel(t, func() {})
+	defer func(old time.Duration) { endTimeout = old }(endTimeout)
+	endTimeout = 100 * time.Millisecond
+	kill = func(int, syscall.Signal) error { return syscall.EPERM }
+	userdel = func(string) (string, error) { return "", nil }
+	for _, want := range []string{"Warning: open connections of con1 could not be ended", ""} {
+		out := captureOutput(t, func() {
+			if err := deleteAccount("con1", con1); err != nil {
+				t.Error(err)
+			}
+		})
+		if !strings.Contains(out, want) || want == "" && out != "" {
+			t.Errorf("said %q, want %q", out, want)
+		}
+		if err := os.Rename(filepath.Join(procDir, "10"), filepath.Join(procDir, "ended")); want != "" && err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func captureOutput(t *testing.T, f func()) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "out")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(old *os.File) { os.Stdout = old }(os.Stdout)
+	os.Stdout = file
+	f()
+	file.Close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

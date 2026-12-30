@@ -22,7 +22,9 @@ const userdelBusy = 8
 var (
 	procDir = "/proc"
 	kill    = syscall.Kill
-	userdel = func(username string) (string, error) {
+	// endTimeout is how long processes that come back or do not end are signalled.
+	endTimeout = 6 * time.Second
+	userdel    = func(username string) (string, error) {
 		out, err := exec.Command("userdel", username).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
@@ -41,7 +43,7 @@ func deleteAccount(username, passwd string) error {
 			break
 		}
 		var exit *exec.ExitError
-		if uid != "" && errors.As(err, &exit) && exit.ExitCode() == userdelBusy && time.Since(start) < 6*time.Second {
+		if uid != "" && errors.As(err, &exit) && exit.ExitCode() == userdelBusy && time.Since(start) < endTimeout {
 			continue
 		}
 		if out != "" {
@@ -53,8 +55,11 @@ func deleteAccount(username, passwd string) error {
 		return err
 	}
 	// A login that sshd accepted just before has the account's data already.
-	for start := time.Now(); endProcesses(uid, username, start) && time.Since(start) < 6*time.Second; {
-		time.Sleep(50 * time.Millisecond)
+	for start := time.Now(); endProcesses(uid, username, start); time.Sleep(50 * time.Millisecond) {
+		if time.Since(start) > endTimeout { // such as in a container without CAP_KILL
+			fmt.Printf("Warning: open connections of %s could not be ended. Restart this server or container to end them\n", username)
+			break
+		}
 	}
 	return nil
 }
@@ -92,10 +97,6 @@ func tunnelOnlyUID(passwd string) string {
 // same IDs. It also returns those with which sshd logs the user in. They run as
 // root, and have the name in their title from the first request on.
 func processesOf(uid, username string) []int {
-	root, err := os.Stat("/")
-	if err != nil {
-		return nil
-	}
 	entries, _ := os.ReadDir(procDir)
 	var pids []int
 	for _, e := range entries {
@@ -104,7 +105,7 @@ func processesOf(uid, username string) []int {
 			continue
 		}
 		dir := filepath.Join(procDir, e.Name())
-		if r, err := os.Stat(filepath.Join(dir, "root")); err != nil || !os.SameFile(root, r) {
+		if !hasOurRoot(dir) {
 			continue
 		}
 		ids := processUIDs(dir)
@@ -113,6 +114,21 @@ func processesOf(uid, username string) []int {
 		}
 	}
 	return pids
+}
+
+// hasOurRoot reports whether a process has the same root directory as this one.
+// Docker and Podman do not let root look at that of other users' processes and of
+// sshd, unless the container has CAP_SYS_PTRACE. What is mounted there, and the
+// IDs of these mounts, can always be read.
+func hasOurRoot(dir string) bool {
+	theirs, err := os.Stat(filepath.Join(dir, "root"))
+	if errors.Is(err, os.ErrPermission) {
+		ours, _ := os.ReadFile(filepath.Join(procDir, "self", "mountinfo"))
+		theirs, _ := os.ReadFile(filepath.Join(dir, "mountinfo"))
+		return len(ours) > 0 && bytes.Equal(ours, theirs)
+	}
+	root, rootErr := os.Stat("/")
+	return err == nil && rootErr == nil && os.SameFile(root, theirs)
 }
 
 // processUIDs returns the real, effective, saved and file system user ID.
