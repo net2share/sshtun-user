@@ -3,7 +3,7 @@ module github.com/net2share/sshtun-user
 go 1.26.0
 
 require (
-	github.com/net2share/go-corelib v0.1.19
+	github.com/net2share/go-corelib v0.1.20
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.62.0
 	golang.org/x/term v0.49.0
