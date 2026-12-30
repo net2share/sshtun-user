@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.16](https://github.com/net2share/sshtun-user/compare/v0.3.15...v0.3.16) (2026-12-30)
+
+
+### Bug Fixes
+
+* do not open cron and at to other users ([#49](https://github.com/net2share/sshtun-user/issues/49)) ([5b271b8](https://github.com/net2share/sshtun-user/commit/5b271b84391b8cac2352dd139ab5ab3dc6fd4281))
+* end the connections of deleted users in containers ([#48](https://github.com/net2share/sshtun-user/issues/48)) ([7b6f612](https://github.com/net2share/sshtun-user/commit/7b6f6128aaa343262d8093b9a3d634c76206e125))
+* **sshd:** set up servers that nobody has connected to yet ([#46](https://github.com/net2share/sshtun-user/issues/46)) ([0971f94](https://github.com/net2share/sshtun-user/commit/0971f946af1d809fa4e9d9ffae422092d1a24630))
+* **sshd:** set up servers that were installed in FIPS mode ([#47](https://github.com/net2share/sshtun-user/issues/47)) ([ed2a3ae](https://github.com/net2share/sshtun-user/commit/ed2a3ae85b317b26062e520ffd2dc66b8809d7eb))
+* update go-corelib to v0.1.20 ([#51](https://github.com/net2share/sshtun-user/issues/51)) ([5a73c47](https://github.com/net2share/sshtun-user/commit/5a73c47785c6a69006bcc1a78c99f07fdb201bd5))
+
 ## [0.3.15](https://github.com/net2share/sshtun-user/compare/v0.3.14...v0.3.15) (2026-12-29)
 
 
