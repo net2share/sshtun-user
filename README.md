@@ -5,7 +5,7 @@ Create restricted SSH users that can only create tunnels (SOCKS proxy, local por
 ## Features
 
 - Creates system users with no shell access, no home directory
-- Configures sshd with hardened settings for tunnel users
+- Configures sshd with hardened settings, most of them for all logins of the server
 - Supports both password and SSH key authentication
 - Auto-generates secure passwords in interactive mode
 - Installs and configures fail2ban for brute-force protection
@@ -16,6 +16,8 @@ Create restricted SSH users that can only create tunnels (SOCKS proxy, local por
 - Clean uninstall of users and configuration
 
 ## Installation
+
+[DNSTM](https://github.com/net2share/dnstm) installs sshtun-user and keeps it up to date. There, open it with `sudo dnstm ssh-users`.
 
 ### Quick Install (from releases)
 
@@ -104,7 +106,7 @@ sudo sshtun-user configure --refresh
 
 | Option                       | Description                                    |
 | ---------------------------- | ---------------------------------------------- |
-| `--insecure-password <pass>` | Set password (visible in process list/history) |
+| `--insecure-password <pass>` | Set password (visible in the process list and the history, and in the log if you use `sudo`) |
 | `--pubkey <key>`             | Set SSH public key for key-based auth          |
 | `--no-fail2ban`              | Skip fail2ban installation/configuration       |
 | `--refresh`                  | `configure` only: update a configured server   |
@@ -128,6 +130,8 @@ For key-based auth, add `-i <private_key>`. If the server is in FIPS mode, use a
 ## What Gets Configured
 
 ### SSHD Hardening (`/etc/ssh/sshd_config.d/99-tunnel-*.conf`)
+
+The settings in `99-tunnel-base.conf` apply to every SSH login of the server, also to yours, unless a file that sshd reads earlier sets them: the algorithms, at most 3 attempts and 15 seconds to log in, and no X11, agent or Unix socket forwarding. No shell, no terminal and no remote forwarding are only for tunnel users.
 
 - Modern crypto algorithms only: curve25519 and, where OpenSSH has them (8.9 and newer), post-quantum key exchanges; chacha20-poly1305, aes-gcm and aes-ctr. On RHEL and its relatives, the system's crypto policy decides instead. If the server is in FIPS mode during setup, sshd keeps its own key exchanges, chacha20-poly1305 is left out, and `hmac-sha2-256` and `-512` are added; a missing ed25519 host key is then not generated. Before you switch a configured server to FIPS mode, take `KexAlgorithms` and chacha20-poly1305 out of `99-tunnel-base.conf`: with them, nobody may be able to log in
 - Connection rate limiting and keepalive
@@ -187,7 +191,7 @@ backend = systemd
 
 The `ignorecommand` leaves other users to the jail that counts sshd's messages. It replaces a default one of yours; exempt addresses with `ignoreip` instead. Settings of yours for `[sshtunnel]` in a `.local` file do not apply to `[sshtunnel-pam]`.
 
-The jails cover the ports sshd listens on when they are set up. After changing sshd's port, run `sshtun-user configure --refresh`; it leaves an edited file alone. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned.
+The jails cover the ports sshd listens on when they are set up. After changing sshd's port, run `sshtun-user configure --refresh`; it leaves an edited file alone. fail2ban ignores the server's own addresses, so logins that arrive through a tunnel on the same server (such as a DNS tunnel) are not banned. If the tunnel ends on another server, all its users come from the address of that server: add it to `ignoreip` under `[DEFAULT]` in `/etc/fail2ban/jail.local`, or a few wrong passwords of one user lock out all of them. With OpenSSH 9.8 or newer, also add it to `PerSourcePenaltyExemptList` in `99-tunnel-penalties.conf`; an older sshd does not start with that line. Failed logins through that tunnel are then not slowed down, so use keys or strong passwords.
 
 Up to v0.3.7 the generated jail never worked. `sshtun-user configure --refresh`, the menu, and creating or updating a user replace it if it was not edited. If fail2ban is neither running nor enabled at boot, it stays off, and they say how to turn it on.
 
