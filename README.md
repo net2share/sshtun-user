@@ -1,5 +1,7 @@
 # SSH Tunnel Users
 
+[فارسی](docs/fa/README.md)
+
 `sshtun-user` creates SSH accounts on a Linux server that can only open tunnels. Such a user has no shell, no terminal and no files: the account is good for a SOCKS proxy or for forwarding a local port, for example to give other people a way to the internet through your server.
 
 It also hardens the SSH server and sets up fail2ban against password guessing.
@@ -37,7 +39,7 @@ sudo sshtun-user
 ```
 
 1. Choose "Configure sshd hardening". It asks whether you want that, and whether to turn on fail2ban if it is not installed yet. The cursor stands on "No" both times, so choose "Yes".
-2. Open a second terminal, and check that you can still log in to the server. **If not,** do not close the first one: `sudo sshtun-user uninstall config` takes everything back.
+2. Open a second terminal, and check that you can still log in to the server. **If not,** do not close the first one, and run `sudo sshtun-user uninstall config` there. It removes these settings again. If a login still fails, look at the line `Include` at the top of `/etc/ssh/sshd_config`: if the program has added it, the other files in `/etc/ssh/sshd_config.d` count since then, too.
 3. Choose "Create tunnel user". You can log the user in with a password or with an SSH key. If you leave the password empty, you get a random one.
 
 Later, the same menu changes, lists and deletes users.
@@ -56,7 +58,7 @@ ssh -N -L 127.0.0.1:8080:intern.example:80 USER@SERVER
 
 After the login, it prints nothing and keeps running. Without `-N`, it ends at once, because the user has no shell. For a user with a key, add `-i KEYFILE`.
 
-Through a DNS tunnel, see [A tunnel for browsers](https://github.com/net2share/dnstm/blob/main/docs/CLIENT.md#a-tunnel-for-browsers) in the docs of DNSTM.
+Through a DNS tunnel, see [A tunnel for browsers](https://net2share.com/dnstm/client/#a-tunnel-for-browsers) in the docs of DNSTM.
 
 ## Commands
 
@@ -156,9 +158,9 @@ Users are in the group `sshtunnel-password` or `sshtunnel-key`. Every account in
 `configure` installs fail2ban and turns it on. The settings are in `/etc/fail2ban/jail.d/sshtunnel.conf`:
 
 - A ban after 5 failed logins in 10 minutes, for an hour. The next ones are longer, up to a week.
-- They are for the ports on which sshd listens during the setup. After a change of the port, run `sudo sshtun-user configure --refresh`. If you have edited the file, change the port there yourself.
+- They are for the ports on which sshd listens when you run `configure`. After a change of the port, run `sudo sshtun-user configure --refresh`. If you have edited the file, change the port there yourself.
 - There are two jails: `sshtunnel` reads the messages of sshd, and `sshtunnel-pam` those of PAM, because sshd does not log the failed logins of tunnel users.
-- If you turn fail2ban off later, an update leaves it off, and says so.
+- If you turn fail2ban off later, an update leaves it off.
 
 **If fail2ban could not be installed,** you get a warning, and nothing protects the server against password guessing. Install fail2ban yourself, on RHEL and its relatives from EPEL. Then, before you create users, run `sudo sshtun-user uninstall config` and `sudo sshtun-user configure`.
 
@@ -173,7 +175,7 @@ Users are in the group `sshtunnel-password` or `sshtunnel-key`. Every account in
 
 Failed logins through that tunnel are then not slowed down, so use keys or strong passwords.
 
-**If you have edited the file, or use a jail of your own,** add this part, with your ports and limits, and the `banaction` line of `[sshtunnel]` if it has one. Then run `sudo fail2ban-client reload` and `sudo sshtun-user configure --refresh`:
+**If you have edited `sshtunnel.conf`, or use a jail of your own,** add this part to it, with your ports and limits, and the `banaction` line of `[sshtunnel]` if it has one. Then run `sudo fail2ban-client reload` and `sudo sshtun-user configure --refresh`:
 
 ```ini
 [sshtunnel-pam]
@@ -185,7 +187,7 @@ ignorecommand = g=$(id -nG -- "<F-USER>") && ! echo "$g" | grep -qwE "sshtunnel-
 backend = systemd
 ```
 
-The `ignorecommand` leaves other users to the jail that reads the messages of sshd. It takes the place of a default one of yours: exempt addresses with `ignoreip` instead. Settings of yours for `[sshtunnel]` in a `.local` file do not count for `[sshtunnel-pam]`.
+The `ignorecommand` leaves other users to the jail that reads the messages of sshd. An `ignorecommand` of your own in `[DEFAULT]` does not count for this jail: exempt addresses with `ignoreip` instead. Settings of yours for `[sshtunnel]` in a `.local` file do not count for `[sshtunnel-pam]`.
 
 ### Login penalties
 
@@ -213,8 +215,8 @@ An update does not add `99-tunnel-log.conf` if fail2ban would then miss the wron
 
 ### FIPS mode
 
-- **Before you switch a server that is set up already to FIPS mode,** take `KexAlgorithms` and `chacha20-poly1305@openssh.com` out of `99-tunnel-base.conf`. Otherwise, nobody may be able to log in any more.
-- If the server is in FIPS mode during the setup, `sshtun-user` leaves both out itself, and adds `hmac-sha2-256` and `hmac-sha2-512`.
+- **Before you switch a server that is set up already to FIPS mode,** take the line `KexAlgorithms` and the name `chacha20-poly1305@openssh.com` out of `99-tunnel-base.conf`. Otherwise, nobody may be able to log in any more.
+- If the server is in FIPS mode when you run `configure`, `sshtun-user` leaves both out itself, and adds `hmac-sha2-256` and `hmac-sha2-512`.
 - Users need a key of the type `ecdsa-sha2-nistp256` or RSA, because sshd may refuse ed25519 there.
 
 ## Supported systems
