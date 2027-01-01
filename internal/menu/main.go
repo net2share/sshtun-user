@@ -50,7 +50,7 @@ func runMenuLoop(osInfo *osdetect.OSInfo) error {
 
 		options := buildMenuOptions(configured, hasUsers)
 		choice, err := tui.RunMenu(tui.MenuConfig{
-			Title:   "SSH Tunnel User Manager",
+			Title:   "SSH Tunnel Users",
 			Options: options,
 		})
 		if err != nil {
