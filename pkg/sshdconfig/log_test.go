@@ -9,6 +9,7 @@ import (
 
 // fakeServer sets up a configured server in a temporary directory. sshd and
 // systemctl are shell scripts; systemctl's arguments go to the returned log.
+// ssh.socket is active if there is a file systemctl.socket beside systemctl.
 func fakeServer(t *testing.T, sshd, systemctl string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,7 +26,7 @@ func fakeServer(t *testing.T, sshd, systemctl string) (log string) {
 		MainConfig:                              "Include /etc/ssh/sshd_config.d/*.conf\n",
 		BaseConfig:                              baseConfigContent,
 		filepath.Join(dir, "bin", "sshd"):       "#!/bin/sh\nlog_config=" + LogConfig + "\ncase $1 in " + sshd + "esac\n",
-		filepath.Join(dir, "bin", "systemctl"):  "#!/bin/sh\nPATH=$PATH:/usr/bin:/bin\necho \"$*\" >> " + log + "\nlog_config=" + LogConfig + "\ncase $1 in " + systemctl + "esac\n",
+		filepath.Join(dir, "bin", "systemctl"):  "#!/bin/sh\nPATH=$PATH:/usr/bin:/bin\necho \"$*\" >> " + log + "\n[ \"$*\" != \"is-active --quiet ssh.socket\" ] || exec [ -e $0.socket ]\n[ \"$*\" != \"is-active --quiet sshd.socket\" ] || exit 1\nlog_config=" + LogConfig + "\ncase $1 in " + systemctl + "esac\n",
 		filepath.Join(dir, "bin", "ssh-keygen"): "#!/bin/sh\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

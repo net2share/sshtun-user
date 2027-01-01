@@ -62,7 +62,7 @@ func HideDestinations() (hidden bool, note string, err error) {
 			return false, "", nil
 		}
 		if pam, err := usesPAM(); err == nil && !pam {
-			note = "nothing logs or counts wrong passwords of tunnel users: sshd does not use PAM here (UsePAM). Turn it on, or empty " + LogConfig + " and reload sshd"
+			note = "nothing logs or counts wrong passwords of tunnel users: sshd does not use PAM here (UsePAM). Turn it on, or empty " + LogConfig + " and run 'sshtun-user configure --refresh' again"
 		}
 		return false, note, nil
 	}

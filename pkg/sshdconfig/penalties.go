@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,11 +103,14 @@ func loadDropIn(path, refused string) error {
 	return err
 }
 
-// reloadRunning has sshd read its config. Unlike Reload, it never restarts a
-// running sshd: if the service refuses the config, it would not start again.
+// reloadRunning has sshd read its config. Unlike Reload, it does not restart a
+// running sshd that refuses to reload: it might not start again.
 func reloadRunning() error {
 	if !sshdActive() {
 		return Reload() // starts it
+	}
+	if socket := activeSocket(); socket != "" && systemdHasPort() {
+		return restartSSHD(socket)
 	}
 	pid := sshdPID()
 	reloaded := slices.ContainsFunc(sshServices, func(svc string) bool {
@@ -139,6 +143,52 @@ func sshdActive() bool {
 	return slices.ContainsFunc(sshServices, func(svc string) bool {
 		return exec.Command("systemctl", "is-active", "--quiet", svc).Run() == nil
 	})
+}
+
+// acceptsItself reports whether systemd starts an sshd for each connection.
+func acceptsItself(socket string) bool {
+	out, _ := exec.Command("systemctl", "show", "--property=Accept", "--value", socket).Output()
+	return strings.TrimSpace(string(out)) == "yes"
+}
+
+// systemdHasPort reports whether systemd has the port open on which sshd listens
+// now, and so gives it to the next sshd too. If not, a restart would close this
+// port: sshd opened it itself, or the socket has got another one since. On
+// Ubuntu, a new Port in sshd_config is enough for that.
+func systemdHasPort() bool {
+	own := socketsOf("1")
+	return slices.ContainsFunc(socketsOf(sshdPID()), func(s string) bool { return slices.Contains(own, s) })
+}
+
+var procDir = "/proc" // replaced in tests
+
+func socketsOf(pid string) (sockets []string) {
+	fds, _ := filepath.Glob(filepath.Join(procDir, pid, "fd", "*"))
+	for _, fd := range fds {
+		if target, _ := os.Readlink(fd); strings.HasPrefix(target, "socket:") {
+			sockets = append(sockets, target)
+		}
+	}
+	return sockets
+}
+
+// restartSSHD is for an sshd whose port systemd opens with socket: some
+// versions do not take it again at a reload. Open sessions go on.
+func restartSSHD(socket string) error {
+	for _, svc := range sshServices {
+		if exec.Command("systemctl", "is-active", "--quiet", svc).Run() != nil {
+			continue
+		}
+		// After some restarts within seconds, systemd would refuse this one and
+		// close the port.
+		exec.Command("systemctl", "reset-failed", svc).Run()
+		if exec.Command("systemctl", "restart", svc).Run() == nil {
+			return nil
+		}
+		exec.Command("systemctl", "reset-failed", svc, socket).Run()
+		exec.Command("systemctl", "start", socket).Run()
+	}
+	return errors.New("sshd did not start again: see 'systemctl status " + strings.TrimSuffix(socket, ".socket") + "', and keep this session open until you can log in with another one")
 }
 
 func startSSHD() error {

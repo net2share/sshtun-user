@@ -171,7 +171,7 @@ Users are in the group `sshtunnel-password` or `sshtunnel-key`. Every account in
 1. Add the address to `ignoreip` below `[DEFAULT]` in `/etc/fail2ban/jail.local`.
 2. With OpenSSH 9.8 or newer, also add it to `PerSourcePenaltyExemptList` in `99-tunnel-penalties.conf`. An older sshd does not start with this line.
 3. Run `sudo fail2ban-client reload`.
-4. Run `sudo sshd -t`. If it prints nothing, run `sudo systemctl reload ssh` (`sshd` on Fedora, RHEL, Arch and openSUSE).
+4. Run `sudo sshtun-user configure --refresh`. It checks the settings of sshd before it loads them.
 
 Failed logins through that tunnel are then not slowed down, so use keys or strong passwords.
 
@@ -194,13 +194,13 @@ The `ignorecommand` leaves other users to the jail that reads the messages of ss
 OpenSSH 9.8 and newer refuses an address for a while after failed logins. All users of a tunnel on this server come from `127.0.0.1`, so a few wrong passwords of one of them would lock out all the others. So `99-tunnel-penalties.conf` exempts logins from the server itself.
 
 - sshd uses only the first `PerSourcePenaltyExemptList` that it reads. So add other addresses to the one in this file.
-- To turn the exemption off, empty the file and reload sshd. If you delete it, it comes back.
+- To turn the exemption off, empty the file and run `sudo sshtun-user configure --refresh`. If you delete it, it comes back.
 
 ### Log of tunnel users
 
 sshd would write each site that a tunnel user cannot reach into the log, next to the name of the user. `99-tunnel-log.conf` prevents that with `LogLevel FATAL` for tunnel users. sshd has no finer setting, so its messages about their failed logins are gone as well, and other tools that read only those no longer see them, such as the jail `[sshd]` of fail2ban.
 
-The log still shows from which address a user connects, and when they log in and out. Wrong passwords are in the messages of PAM. To get all messages of sshd back, empty the file and reload sshd. If you delete it, it comes back.
+The log still shows from which address a user connects, and when they log in and out. Wrong passwords are in the messages of PAM. To get all messages of sshd back, empty the file and run `sudo sshtun-user configure --refresh`. If you delete it, it comes back.
 
 ### Updates
 

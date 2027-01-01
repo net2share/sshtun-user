@@ -89,7 +89,7 @@ func TestRefreshLog(t *testing.T) {
 				usePAM = "no"
 			}
 			script("sshd", "-T) echo usepam "+usePAM+"; echo listenaddress 0.0.0.0:22;; ")
-			script("systemctl", "")
+			script("systemctl", "is-active) case $3 in *.socket) false;; esac;; ")
 			if tt.jail == oldJail {
 				script("fail2ban-client", "")
 				output(t, func() {
@@ -158,7 +158,7 @@ func TestRefreshKex(t *testing.T) {
 		sshdconfig.BaseConfig:               "",
 		sshdconfig.LogConfig:                "# mine\n",
 		filepath.Join(dir, "bin/sshd"):      "#!/bin/sh\n[ $1 = -t ] && [ -e " + dir + "/broken ] && exit 1\ncase \"$*\" in *-diffie*) echo kexalgorithms mlkem768x25519-sha256,curve25519-sha256;; *) echo kexalgorithms curve25519-sha256,curve25519-sha256@libssh.org;; esac\n",
-		filepath.Join(dir, "bin/systemctl"): "#!/bin/sh\necho \"$*\" >> " + log + "\n",
+		filepath.Join(dir, "bin/systemctl"): "#!/bin/sh\necho \"$*\" >> " + log + "\ncase $1,$3 in is-active,*.socket) false;; esac\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
