@@ -18,8 +18,8 @@ var (
 var rootCmd = &cobra.Command{
 	Use:          "sshtun-user",
 	SilenceUsage: true,
-	Short:        "SSH Tunnel User Manager",
-	Long:         "SSH Tunnel User Setup - https://github.com/net2share/sshtun-user",
+	Short:        "SSH Tunnel Users",
+	Long:         "SSH Tunnel Users: accounts that can only open tunnels - https://github.com/net2share/sshtun-user",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := osdetect.RequireRoot(); err != nil {
 			return err
