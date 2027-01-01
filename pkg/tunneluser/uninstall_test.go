@@ -2,6 +2,8 @@ package tunneluser
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -49,5 +51,34 @@ func TestForeign(t *testing.T) {
 	}
 	if err := CheckUninstall(users[:1]); err != nil {
 		t.Errorf("only users from here: %v", err)
+	}
+}
+
+// getent takes a name of digits for a user ID.
+func TestAccountWithNameOfDigits(t *testing.T) {
+	dir := t.TempDir()
+	old := passwdFile
+	t.Cleanup(func() { passwdFile = old })
+	passwdFile = filepath.Join(dir, "passwd")
+	const digits, other = "0999:x:1001:997:" + accountComment + ":/nonexistent:/usr/sbin/nologin", "ldap:x:5000:5000::/home/ldap:/bin/bash"
+	for path, content := range map[string]string{
+		passwdFile:                   "root:x:0:0:root:/root:/bin/bash\n09:x:7:7::/:/bin/sh\n" + digits + "\n",
+		filepath.Join(dir, "getent"): "#!/bin/sh\ncase $2 in nobody-here) exit 2;; ldap) echo '" + other + "';; *) echo 'anna:x:999:997::/home/anna:/bin/bash';; esac\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	for name, want := range map[string]string{"0999": digits, "999": "", "ldap": other, "nobody-here": ""} {
+		if got := accountLine(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if err := CheckDelete("0999"); err != nil {
+		t.Error(err)
+	}
+	if err := CheckDelete("ldap"); err == nil || !strings.Contains(err.Error(), "'sshtun-user delete ldap --force'") {
+		t.Errorf("an account of someone else: %v", err)
 	}
 }

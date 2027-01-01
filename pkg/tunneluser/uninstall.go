@@ -14,10 +14,7 @@ import (
 var (
 	listAll    = List
 	deleteOne  = Delete
-	passwdLine = func(username string) string {
-		line, _ := exec.Command("getent", "passwd", username).Output()
-		return strings.TrimSpace(string(line))
-	}
+	passwdLine = accountLine
 	tunnelGIDs = func() (gids []string) {
 		for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
 			if g, err := user.LookupGroup(group); err == nil {
@@ -27,6 +24,24 @@ var (
 		return gids
 	}
 )
+
+var passwdFile = "/etc/passwd" // replaced in tests
+
+// accountLine returns the account's line in passwd, or "". getent alone takes a
+// name of digits for a user ID, and finds nothing, or the account of another.
+func accountLine(username string) string {
+	data, _ := os.ReadFile(passwdFile)
+	for line := range strings.Lines(string(data)) {
+		if strings.HasPrefix(line, username+":") {
+			return strings.TrimSpace(line)
+		}
+	}
+	line, _ := exec.Command("getent", "passwd", username).Output() // such as from LDAP
+	if !strings.HasPrefix(string(line), username+":") {
+		return ""
+	}
+	return strings.TrimSpace(string(line))
+}
 
 // Foreign returns those of the tunnel users whose account Create did not make:
 // someone can have put their own account, or that of a service, in a tunnel
@@ -54,12 +69,20 @@ func madeByCreate(line string, tunnelGIDs []string) bool {
 }
 
 // howToKeep says what to do with accounts that Create did not make.
-const howToKeep = "Take them out of the groups " + GroupPasswordAuth + " and " + GroupKeyAuth + " to end their tunnel access, or delete one with all it has: 'sshtun-user delete NAME'"
+const howToKeep = "Take them out of the groups " + GroupPasswordAuth + " and " + GroupKeyAuth + " to end their tunnel access, or delete a whole account (its home folder stays): 'sshtun-user delete NAME --force'"
 
 // KeptText says why the accounts that Foreign returned are not deleted, and
 // what to do.
 func KeptText(foreign []string) string {
 	return fmt.Sprintf("Not deleted, because sshtun-user did not create them: %s. %s", strings.Join(foreign, ", "), howToKeep)
+}
+
+// CheckDelete returns an error for an account that Create did not make.
+func CheckDelete(username string) error {
+	if len(Foreign([]UserInfo{{Username: username}})) == 0 {
+		return nil
+	}
+	return fmt.Errorf("sshtun-user did not create the account '%[1]s', so it was not deleted. To end only its tunnel access, take it out of the groups %[2]s and %[3]s. To delete the whole account (its home folder stays): 'sshtun-user delete %[1]s --force'", username, GroupPasswordAuth, GroupKeyAuth)
 }
 
 // DeleteAllUsers deletes the tunnel users (members of tunnel groups), except

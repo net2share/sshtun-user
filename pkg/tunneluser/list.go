@@ -115,12 +115,12 @@ func Delete(username string) error {
 		return fmt.Errorf("user '%s' is not a tunnel user", username)
 	}
 
-	passwd, _ := exec.Command("getent", "passwd", username).Output()
-	if len(passwd) == 0 && !Exists(username) { // only the groups still name it
+	passwd := accountLine(username)
+	if passwd == "" && !Exists(username) { // only the groups still name it
 		for _, group := range []string{GroupPasswordAuth, GroupKeyAuth} {
 			exec.Command("gpasswd", "-d", username, group).Run()
 		}
-	} else if err := deleteAccount(username, string(passwd)); err != nil {
+	} else if err := deleteAccount(username, passwd); err != nil {
 		return err // still in its groups, which restrict it
 	}
 
