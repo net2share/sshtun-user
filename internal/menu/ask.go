@@ -81,7 +81,7 @@ const removesConfig = `• The sshd hardening, for every SSH login
 func userQuestion(username string, foreign bool) tui.ConfirmConfig {
 	text := "Open connections of this user end."
 	if foreign {
-		text = "sshtun-user did not create this account.\nAll of it is deleted, not only its tunnel access."
+		text = "sshtun-user did not create this account.\nThe whole account is deleted, not only its tunnel access. Its home folder stays."
 	}
 	return tui.ConfirmConfig{Title: fmt.Sprintf("Delete user '%s'?", username), Description: text}
 }

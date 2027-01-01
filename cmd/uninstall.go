@@ -111,20 +111,23 @@ func uninstallConfigCLI() error {
 
 func uninstallAllCLI() error {
 	configured := sshdconfig.IsConfigured()
-	users, _ := tunneluser.List()
+	users, err := tunneluser.List()
+	if err != nil {
+		return fmt.Errorf("failed to list users: %w", err)
+	}
 	hasUsers := len(users) > 0
 
 	if !configured && !hasUsers {
 		return fmt.Errorf("nothing to uninstall: no configuration and no tunnel users found")
 	}
 
-	// If only config exists (no users), use 'uninstall config' instead
-	if configured && !hasUsers {
-		return fmt.Errorf("no tunnel users found. Use 'sshtun-user uninstall config' instead")
+	if !hasUsers {
+		fmt.Println("There are no tunnel users to delete.")
+		return uninstallConfigCLI()
 	}
 
 	// If only users exist (no config), use 'uninstall users' instead
-	if !configured && hasUsers {
+	if !configured {
 		return fmt.Errorf("sshd is not configured. Use 'sshtun-user uninstall users' instead")
 	}
 
@@ -133,42 +136,38 @@ func uninstallAllCLI() error {
 	}
 
 	// Delete all users
-	if hasUsers {
-		fmt.Println("Deleting tunnel users...")
-		deleted, err := tunneluser.DeleteAllUsers()
-		if len(deleted) > 0 {
-			fmt.Printf("Deleted: %v\n", deleted)
+	fmt.Println("Deleting tunnel users...")
+	deleted, err := tunneluser.DeleteAllUsers()
+	if len(deleted) > 0 {
+		fmt.Printf("Deleted: %v\n", deleted)
+	}
+	if err != nil {
+		if stop := tunneluser.StopUninstall(err); stop != nil {
+			return stop
 		}
-		if err != nil {
-			if stop := tunneluser.StopUninstall(err); stop != nil {
-				return stop
-			}
-			fmt.Printf("Warning: %v\n", err)
-		}
+		fmt.Printf("Warning: %v\n", err)
 	}
 
 	// Remove sshd config
-	if configured {
-		fmt.Println("Removing sshd configuration...")
-		if err := sshdconfig.RemoveAndReload(); err != nil {
-			fmt.Printf("Warning: %v\n", err)
-		} else {
-			fmt.Println("  sshd configuration removed")
-		}
+	fmt.Println("Removing sshd configuration...")
+	if err := sshdconfig.RemoveAndReload(); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	} else {
+		fmt.Println("  sshd configuration removed")
+	}
 
-		fmt.Println("Removing the fail2ban jail...")
-		if removed, err := fail2ban.Remove(); err != nil {
-			fmt.Printf("Warning: %v\n", err)
-		} else if removed {
-			fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
-		}
+	fmt.Println("Removing the fail2ban jail...")
+	if removed, err := fail2ban.Remove(); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	} else if removed {
+		fmt.Println("  fail2ban jail removed; fail2ban itself stays installed")
+	}
 
-		fmt.Println("Removing tunnel groups...")
-		if err := tunneluser.DeleteGroups(); err != nil {
-			fmt.Printf("Warning: %v\n", err)
-		} else {
-			fmt.Println("  Tunnel groups removed")
-		}
+	fmt.Println("Removing tunnel groups...")
+	if err := tunneluser.DeleteGroups(); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	} else {
+		fmt.Println("  Tunnel groups removed")
 	}
 
 	// Cleanup

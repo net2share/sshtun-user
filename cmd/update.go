@@ -34,6 +34,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	if cmd.Flags().Changed("insecure-password") && cmd.Flags().Changed("pubkey") {
+		return fmt.Errorf("cannot specify both --insecure-password and --pubkey")
+	}
 	if !sshdconfig.IsConfigured() {
 		return fmt.Errorf("sshd not configured. Run 'sshtun-user configure' first")
 	}

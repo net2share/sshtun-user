@@ -72,7 +72,7 @@ sudo sshtun-user list                   # All tunnel users
 sudo sshtun-user delete anna            # Delete the account, and end its connections
 ```
 
-`delete NAME` deletes the account NAME if it is in one of the two tunnel groups, also if `sshtun-user` did not create it.
+`delete NAME` deletes only accounts that `sshtun-user` has created. With `--force`, it also deletes another account that is in one of the two tunnel groups. Its home folder stays.
 
 ### In scripts
 
@@ -86,11 +86,12 @@ sudo sshtun-user list                   # Without a terminal: one line "name<TAB
 | --- | --- | --- |
 | `--pubkey KEY` | `create`, `update` | The user logs in with this SSH key only. One key for each user, and a new one takes the place of the old one. Security keys (`sk-…`) and options before the key do not work |
 | `--insecure-password PASSWORD` | `create`, `update` | The user logs in with this password. Other users of the server can see it in the list of processes, your shell saves it in its history, and `sudo` writes it to the log. So prefer a key |
+| `--force` | `delete` | Also delete an account that `sshtun-user` did not create |
 | `--no-fail2ban` | `configure`, `create` | Leave fail2ban alone. Then check that something else counts the wrong passwords of tunnel users, because [sshd does not log them](#log-of-tunnel-users) |
 | `--refresh` | `configure` | Bring a server that is set up already to the state of this version, see [Updates](#updates) |
 | `--version`, `-v` | | Show the version |
 
-Use only one of `--pubkey` and `--insecure-password`.
+Use only one of `--pubkey` and `--insecure-password`. Both together are an error.
 
 ## What tunnel users can reach
 
@@ -114,7 +115,7 @@ If you use DNSTM, do this first, and uninstall DNSTM after that. Uninstalling DN
 In the menu, choose Uninstall. Or use one of these commands, which do not ask:
 
 ```sh
-sudo sshtun-user uninstall all       # Users and settings. Works only if there are users
+sudo sshtun-user uninstall all       # Users and settings
 sudo sshtun-user uninstall config    # The settings, if there are no users
 sudo sshtun-user uninstall users     # Only the users
 ```
