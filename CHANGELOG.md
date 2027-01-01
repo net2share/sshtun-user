@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.17](https://github.com/net2share/sshtun-user/compare/v0.3.16...v0.3.17) (2027-01-01)
+
+
+### Features
+
+* a file of its own for the limits of tunnel users ([#59](https://github.com/net2share/sshtun-user/issues/59)) ([f44007d](https://github.com/net2share/sshtun-user/commit/f44007d87ac9b3f6a71120331f26e7feccc78027))
+
+
+### Bug Fixes
+
+* call it SSH Tunnel Users in the menu and the help ([#60](https://github.com/net2share/sshtun-user/issues/60)) ([f9a1a2e](https://github.com/net2share/sshtun-user/commit/f9a1a2e028d01b453ef37f5c6bc543742836d7ce))
+* commands that did too much or too little ([#58](https://github.com/net2share/sshtun-user/issues/58)) ([4e26e95](https://github.com/net2share/sshtun-user/commit/4e26e95e4e070764a582dd90f32b7b2b7d754e70))
+* keep the SSH port that systemd opens ([#57](https://github.com/net2share/sshtun-user/issues/57)) ([85244cb](https://github.com/net2share/sshtun-user/commit/85244cbf03bf7de0cbe39a8c1c12701d1bcbea4f))
+
+
+### Documentation
+
+* a new README, checked against the code ([#55](https://github.com/net2share/sshtun-user/issues/55)) ([#55](https://github.com/net2share/sshtun-user/issues/55)) ([1a8ad9a](https://github.com/net2share/sshtun-user/commit/1a8ad9ab4a7c3cba003c0c39a449d0b82e1ee53b))
+* call it SSH Tunnel Users ([#54](https://github.com/net2share/sshtun-user/issues/54)) ([be2dff0](https://github.com/net2share/sshtun-user/commit/be2dff07c5e4941b7bf6a7c05dd529d973b56a11))
+* mention DNSTM, and what applies to all logins ([#52](https://github.com/net2share/sshtun-user/issues/52)) ([0f65f4f](https://github.com/net2share/sshtun-user/commit/0f65f4fab2e8b18cc7524a748b3dde8c4d1e7d69))
+* Persian translation of the README ([#56](https://github.com/net2share/sshtun-user/issues/56)) ([e84dece](https://github.com/net2share/sshtun-user/commit/e84decee4b952d8f8eeec328f8fd113fedca8f8c))
+
 ## [0.3.16](https://github.com/net2share/sshtun-user/compare/v0.3.15...v0.3.16) (2026-12-30)
 
 
