@@ -14,7 +14,7 @@ func fakeServer(t *testing.T, sshd, systemctl string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "log")
-	for _, path := range []*string{&MainConfig, &DropInDir, &BaseConfig, &PasswordAuthConfig, &KeyAuthConfig, &LogConfig, &PenaltyConfig, &fipsEnabled} {
+	for _, path := range []*string{&MainConfig, &DropInDir, &BaseConfig, &PasswordAuthConfig, &KeyAuthConfig, &RestrictConfig, &LogConfig, &PenaltyConfig, &fipsEnabled} {
 		old := *path
 		t.Cleanup(func() { *path = old })
 		*path = filepath.Join(dir, strings.TrimPrefix(old, "/etc/ssh"))
@@ -109,8 +109,8 @@ func TestConfigureAndRemove(t *testing.T) {
 	if err := Configure(); err != nil {
 		t.Fatal(err)
 	}
-	if content(LogConfig) != logConfigContent || content(PenaltyConfig) != penaltyConfigContent {
-		t.Error("Configure did not write both drop-ins")
+	if content(LogConfig) != logConfigContent || content(PenaltyConfig) != penaltyConfigContent || content(RestrictConfig) != restrictConfigContent {
+		t.Error("Configure did not write all drop-ins")
 	}
 	if err := Remove(); err != nil {
 		t.Fatal(err)
