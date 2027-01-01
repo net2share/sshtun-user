@@ -19,14 +19,15 @@ func WarnUncounted() {
 }
 
 // EnsureCurrent brings a configured server up to this version: the key
-// group's sshd drop-in, the key exchanges in the base drop-in, the exemption of loopback from login penalties, the
-// drop-in that keeps users' sites out of the log, and users that older
+// group's sshd drop-in, the one with the limits of tunnel users, the key
+// exchanges in the base drop-in, the exemption of loopback from login
+// penalties, the drop-in that keeps users' sites out of the log, and users that older
 // versions left in both tunnel groups when switching their mode. It runs before
 // users are created or changed, so a key user never depends on an outdated
 // drop-in. explicit (configure --refresh) also reloads sshd when nothing
 // changed, and says so when everything is current. sshd is reloaded only with
 // a valid config. It also repairs the broken fail2ban jail of older versions. A
-// failure there, with the key exchanges, the exemption or the log is an error only if
+// failure there, with the limits, the key exchanges, the exemption or the log is an error only if
 // explicit, as users can be managed without them. It does nothing on a server
 // that is not configured.
 func EnsureCurrent(explicit bool) error {
@@ -43,6 +44,16 @@ func EnsureCurrent(explicit bool) error {
 	} else {
 		if changed {
 			fmt.Printf("Updated %s\n", sshdconfig.KeyAuthConfig)
+		}
+		restricted, err := sshdconfig.Restrict()
+		if err != nil && !explicit {
+			tui.PrintWarning("sshd: " + err.Error())
+		} else {
+			errs = append(errs, err)
+		}
+		if restricted {
+			changed = true
+			fmt.Printf("Added %s: forwarding of Unix sockets, agents and X11, and ssh -w are off for tunnel users, also if this server allows them elsewhere (for open connections, once they reconnect). To allow one, set it in 99-tunnel-password.conf or 99-tunnel-key.conf\n", sshdconfig.RestrictConfig)
 		}
 		kex, err := sshdconfig.RefreshKex()
 		if err != nil && !explicit {

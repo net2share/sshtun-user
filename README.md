@@ -132,19 +132,20 @@ The rest of this page is for people who want to know the details.
 
 ### sshd
 
-The settings are in `/etc/ssh/sshd_config.d/99-tunnel-*.conf`. If a file that sshd reads earlier has the same setting, that one counts. If `sshd_config` does not read this folder yet, `configure` adds an `Include` line, which also turns on other files in it. It makes host keys that are missing, and reloads sshd only if `sshd -t` finds no mistake.
+The settings are in `/etc/ssh/sshd_config.d/99-tunnel-*.conf`. If a file that sshd reads earlier has the same setting, that one counts. For tunnel users, a setting in a `Match` block wins over one for all logins, no matter which of them sshd reads first. If `sshd_config` does not read this folder yet, `configure` adds an `Include` line, which also turns on other files in it. It makes host keys that are missing, and reloads sshd only if `sshd -t` finds no mistake.
 
 **For all logins** (`99-tunnel-base.conf`):
 
 - **Encryption:** only modern methods. Key exchange with curve25519 and, from OpenSSH 8.9 on, post-quantum methods; chacha20-poly1305, aes-gcm and aes-ctr; only `-etm` MACs. On RHEL and its relatives, the crypto policy of the system decides instead.
 - **Limits:** 3 attempts and 15 seconds to log in, 10 sessions for each connection. If 50 or more connections are waiting to log in, sshd refuses some new ones. A connection that does not answer for 90 seconds ends.
-- **Off:** X11, agent and Unix socket forwarding, `ssh -w`, and empty passwords. Ports that somebody forwards with `-R` listen only on `127.0.0.1`. On Fedora, RHEL and its relatives, a file of the system can leave X11 on.
+- **Off:** X11, agent and Unix socket forwarding, `ssh -w`, and empty passwords. Ports that somebody forwards with `-R` listen only on `127.0.0.1`. On Fedora, RHEL and its relatives, a file of the system can leave X11 on for normal logins.
 - **Messages:** `LogLevel VERBOSE`, and no message of the day and no "last login" from sshd.
 - **Others:** compression on, no DNS lookups of the clients, and no marks for the kind of traffic (`IPQoS`).
 
-**Only for tunnel users** (`99-tunnel-password.conf` and `99-tunnel-key.conf`):
+**Only for tunnel users** (`99-tunnel-password.conf`, `99-tunnel-key.conf` and `99-tunnel-restrict.conf`):
 
 - No shell, no terminal, no commands, and no `-R`.
+- No X11, agent or Unix socket forwarding, and no `ssh -w`.
 - 3 sessions for each connection.
 - Users with a key can log in only with the key, and users with a password only with the password.
 
@@ -211,6 +212,8 @@ Your changes stay, with these exceptions:
 
 - **The line `KexAlgorithms`** of older versions is replaced, so that sshd offers its post-quantum methods. To use curve25519 alone, write `KexAlgorithms curve25519-sha256@libssh.org,curve25519-sha256` into `99-tunnel-base.conf`, with the two names in this order.
 - **`99-tunnel-key.conf`** is written again if it is from an older version, or if the line `# sshtun-user key config: 2` is missing.
+
+An update adds `99-tunnel-restrict.conf` if it is missing. What you have set yourself in `99-tunnel-password.conf` or `99-tunnel-key.conf` counts before it. To turn it off, empty the file and run `sudo sshtun-user configure --refresh`. If you delete it, it comes back.
 
 An update does not add `99-tunnel-log.conf` if fail2ban would then miss the wrong passwords of tunnel users, for example because you have edited the jail, or if sshd does not use PAM. `sudo sshtun-user configure --refresh` then says so.
 

@@ -146,7 +146,7 @@ func EnsureIncludeDirective() error {
 // valid. If not, everything is put back as it was: sshd would not start again
 // with an invalid config.
 func Configure() (err error) {
-	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig, LogConfig, PenaltyConfig)
+	restore, err := snapshot(MainConfig, BaseConfig, PasswordAuthConfig, KeyAuthConfig, RestrictConfig, LogConfig, PenaltyConfig)
 	if err != nil {
 		return err
 	}
@@ -171,6 +171,7 @@ func Configure() (err error) {
 		{BaseConfig, baseConfig(fips)},
 		{PasswordAuthConfig, passwordAuthConfigContent},
 		{KeyAuthConfig, keyAuthConfigContent},
+		{RestrictConfig, restrictConfigContent},
 	} {
 		if err := os.WriteFile(cfg.path, []byte(cfg.content), 0644); err != nil {
 			return fmt.Errorf("failed to write %s: %w", cfg.path, err)
@@ -214,6 +215,7 @@ func Configure() (err error) {
 	}
 	fmt.Printf("  - Password auth: %s\n", PasswordAuthConfig)
 	fmt.Printf("  - Key auth: %s\n", KeyAuthConfig)
+	fmt.Printf("  - Limits of tunnel users: %s\n", RestrictConfig)
 	if exempted {
 		fmt.Printf("  - Login penalties: %s\n", PenaltyConfig)
 	}
@@ -452,7 +454,7 @@ func Reload() error {
 
 // Remove removes all sshd configuration files created by this tool.
 func Remove() error {
-	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig, LogConfig, PenaltyConfig}
+	files := []string{BaseConfig, PasswordAuthConfig, KeyAuthConfig, RestrictConfig, LogConfig, PenaltyConfig}
 	for _, f := range files {
 		os.Remove(f)
 	}

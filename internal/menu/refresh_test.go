@@ -65,7 +65,7 @@ func TestRefreshLog(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for _, path := range []*string{&sshdconfig.MainConfig, &sshdconfig.DropInDir, &sshdconfig.BaseConfig, &sshdconfig.PasswordAuthConfig, &sshdconfig.KeyAuthConfig, &sshdconfig.LogConfig, &sshdconfig.PenaltyConfig, &fail2ban.JailConfigPath} {
+			for _, path := range []*string{&sshdconfig.MainConfig, &sshdconfig.DropInDir, &sshdconfig.BaseConfig, &sshdconfig.PasswordAuthConfig, &sshdconfig.KeyAuthConfig, &sshdconfig.RestrictConfig, &sshdconfig.LogConfig, &sshdconfig.PenaltyConfig, &fail2ban.JailConfigPath} {
 				old := *path
 				t.Cleanup(func() { *path = old })
 				*path = filepath.Join(dir, old)
@@ -148,7 +148,7 @@ func TestRefreshLog(t *testing.T) {
 // reads them at once.
 func TestRefreshKex(t *testing.T) {
 	dir := t.TempDir()
-	for _, path := range []*string{&sshdconfig.MainConfig, &sshdconfig.DropInDir, &sshdconfig.BaseConfig, &sshdconfig.PasswordAuthConfig, &sshdconfig.KeyAuthConfig, &sshdconfig.LogConfig, &sshdconfig.PenaltyConfig, &fail2ban.JailConfigPath} {
+	for _, path := range []*string{&sshdconfig.MainConfig, &sshdconfig.DropInDir, &sshdconfig.BaseConfig, &sshdconfig.PasswordAuthConfig, &sshdconfig.KeyAuthConfig, &sshdconfig.RestrictConfig, &sshdconfig.LogConfig, &sshdconfig.PenaltyConfig, &fail2ban.JailConfigPath} {
 		old := *path
 		t.Cleanup(func() { *path = old })
 		*path = filepath.Join(dir, old)
@@ -190,6 +190,21 @@ func TestRefreshKex(t *testing.T) {
 	}
 	if out, reloaded, err := refresh(false); err != nil || reloaded || out != "" {
 		t.Errorf("second time: reloaded %v, error %v:\n%s", reloaded, err, out)
+	}
+
+	// The limits of tunnel users come back if they are gone, and stay as the
+	// admin has changed them.
+	if err := os.Remove(sshdconfig.RestrictConfig); err != nil {
+		t.Fatal(err)
+	}
+	if out, reloaded, err := refresh(false); err != nil || !reloaded || !strings.Contains(out, "Added "+sshdconfig.RestrictConfig) {
+		t.Errorf("limits: reloaded %v, error %v:\n%s", reloaded, err, out)
+	}
+	if err := os.WriteFile(sshdconfig.RestrictConfig, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, reloaded, err := refresh(false); err != nil || reloaded || out != "" {
+		t.Errorf("emptied limits: reloaded %v, error %v:\n%s", reloaded, err, out)
 	}
 
 	// If sshd refuses its config, users can still be managed.
