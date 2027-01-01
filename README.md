@@ -1,6 +1,6 @@
-# SSH Tunnel User Manager
+# SSH Tunnel Users
 
-Create restricted SSH users that can only create tunnels (SOCKS proxy, local port forwarding).
+Create restricted SSH users that can only open tunnels (SOCKS proxy, local port forwarding). The program is called `sshtun-user`.
 
 ## Features
 
@@ -17,7 +17,7 @@ Create restricted SSH users that can only create tunnels (SOCKS proxy, local por
 
 ## Installation
 
-[DNSTM](https://github.com/net2share/dnstm) installs sshtun-user and keeps it up to date. There, open it with `sudo dnstm ssh-users`.
+[DNSTM](https://github.com/net2share/dnstm) installs `sshtun-user` and keeps it up to date. There, open it with `sudo dnstm ssh-users`.
 
 ### Quick Install (from releases)
 
