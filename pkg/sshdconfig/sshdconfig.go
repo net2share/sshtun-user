@@ -395,12 +395,31 @@ func runSSHD(args ...string) (string, error) {
 // sshServices are the names sshd's service may have.
 var sshServices = []string{"sshd", "ssh", "openssh-server"}
 
-// Reload reloads the sshd service.
+// activeSocket returns the unit with which systemd opens sshd's port, or "".
+// That can be another port than in sshd's config.
+func activeSocket() string {
+	for _, unit := range []string{"ssh.socket", "sshd.socket"} {
+		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil {
+			return unit
+		}
+	}
+	return ""
+}
+
+// Reload has sshd read its config: it reloads the service, or starts it.
 func Reload() error {
 	// Reloading or restarting with an invalid config would stop sshd on
 	// some systems.
 	if err := CheckConfig(); err != nil {
 		return fmt.Errorf("sshd was not reloaded, so it keeps its previous config: %w", err)
+	}
+	if socket := activeSocket(); socket != "" {
+		if !sshdActive() && acceptsItself(socket) {
+			return nil // the next connection starts one; the service would close the port
+		}
+		if sshdActive() && systemdHasPort() {
+			return restartSSHD(socket)
+		}
 	}
 	for _, svc := range sshServices {
 		// Check if service unit exists (is-enabled returns 0 for enabled, 1 for disabled, but both mean it exists)
